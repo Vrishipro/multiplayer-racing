@@ -2,6 +2,9 @@
 // in scenes under src/scenes/.
 
 import { BootScene } from './scenes/BootScene.js';
+import { MenuScene } from './scenes/MenuScene.js';
+import { RaceScene } from './scenes/RaceScene.js';
+import { HudScene } from './scenes/HudScene.js';
 import { themeValue } from './theme.js';
 
 // On window so the running game can be inspected from outside the module graph.
@@ -30,11 +33,11 @@ window.game = new Phaser.Game({
   },
 
   input: {
-    // Phaser tracks one pointer by default, which silently breaks on-screen
-    // controls: holding a direction pad and tapping jump is two fingers down
-    // at once, and the second tap would never register.
-    activePointers: 3
+    // Two players steering at once on one screen: a held direction and a
+    // second finger both have to register, so there are pointers to spare.
+    activePointers: 4
   },
 
-  scene: [BootScene]
+  // Hud is last so it draws above the race.
+  scene: [BootScene, MenuScene, RaceScene, HudScene]
 });
