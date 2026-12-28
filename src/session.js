@@ -25,8 +25,9 @@ export const session = {
   // Sword fighting style for the next duel: 'free' (the sword follows the
   // cursor) or 'grid' (the original four-quadrant lane duel).
   swordMode: 'free',
-  // Solo computer opponent: 'normal' (the default Computer) or 'omega', the
-  // very hard robot unlocked by beating the default one.
+  // Solo computer opponent: 'normal' (the default Computer), 'omega' (the very
+  // hard robot unlocked by beating the default one) or 'blitz' (the ultra-fast
+  // robot unlocked by beating Omega).
   aiLevel: 'normal',
   // Preferred camera for the next duel: 'first' (the fighter's own eyes, the
   // default) or 'third' (over-the-shoulder chase camera).

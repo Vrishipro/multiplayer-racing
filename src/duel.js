@@ -2,7 +2,7 @@
 // sliding, dashing, cover props and quadrant-targeted strikes. Kept free of
 // rendering so the same simulation drives AI matches and online matches.
 
-import { ARENA_RADIUS, START_X, resolveObstacles, lineBlocked, obstacleAhead } from './arena.js?v=20261231c';
+import { ARENA_RADIUS, START_X, resolveObstacles, lineBlocked, obstacleAhead } from './arena.js?v=20261231d';
 
 export const MAX_HP = 100;
 export const COUNTDOWN_MS = 2000;
@@ -177,6 +177,11 @@ function makeFighter(i, team = 0) {
     deflect: 0,
     cutCd: 0,
     bladeCd: 0,
+    // Per-fighter quickness: 1 is the standard speed. The ultra-fast robot
+    // raises these to move, turn its blade and dash faster than anyone else.
+    speedMul: 1,
+    turnMul: 1,
+    dashCdMul: 1,
     tipSpeed: 0,
     tipPrev: null,
     tipW: null,
@@ -260,7 +265,30 @@ export class DuelSim {
     // Training dummies (tutorial mode) never fall: their health refills on every hit.
     this.endless = false;
     this.striking = new Set();
+    // Quickness overrides by fighter index (the solo robots): kept across every
+    // reset and rematch so Blitz stays fast all match.
+    this.quickness = {};
     this.setTeams(teams);
+  }
+
+  /// Gives fighter i the quickness of a robot: movement, blade turn and dash
+  /// recovery multipliers, where 1 is a standard fighter.
+  setQuickness(i, speedMul, turnMul, dashCdMul) {
+    this.quickness[i] = {
+      speedMul: speedMul || 1,
+      turnMul: turnMul || 1,
+      dashCdMul: dashCdMul || 1
+    };
+    const f = this.fighters[i];
+    if (f) this.applyQuickness(f);
+  }
+
+  applyQuickness(f) {
+    const q = this.quickness[f.idx];
+    if (!q) return;
+    f.speedMul = q.speedMul;
+    f.turnMul = q.turnMul;
+    f.dashCdMul = q.dashCdMul;
   }
 
   /// Builds one fighter per team entry (0 = orange, 1 = white) and spreads
@@ -274,6 +302,7 @@ export class DuelSim {
     for (let i = 0; i < this.fighters.length; i++) {
       const f = this.fighters[i];
       f.idx = i;
+      this.applyQuickness(f);
       const n = Math.max(1, counts[f.team]);
       const k = placed[f.team]++;
       const offset = (k - (n - 1) / 2) * 1.8;
@@ -398,7 +427,7 @@ export class DuelSim {
     f.dashTime = DASH_TIME;
     f.dashDirX = dir.x;
     f.dashDirZ = dir.z;
-    f.dashCd = DASH_CD;
+    f.dashCd = DASH_CD * (f.dashCdMul || 1);
     f.sliding = 0;
     f.invuln = Math.max(f.invuln, DASH_IFRAMES);
     this.events.push({ k: 'dash', i, dx: round3(dir.x), dz: round3(dir.z) });
@@ -529,7 +558,8 @@ export class DuelSim {
       moving = true;
     } else if (f.dashTime > 0) {
       f.dashTime -= dt;
-      const sp = DASH_SPEED * (0.65 + 0.35 * Math.max(0, f.dashTime) / DASH_TIME);
+      const sp =
+        DASH_SPEED * (f.speedMul || 1) * (0.65 + 0.35 * Math.max(0, f.dashTime) / DASH_TIME);
       f.vx = f.dashDirX * sp;
       f.vz = f.dashDirZ * sp;
       if (f.dashTime <= 0) f.dashTime = 0;
@@ -541,7 +571,7 @@ export class DuelSim {
       const fwd = inp.forward || 0;
       const str = inp.strafe || 0;
       const mag = Math.hypot(fwd, str);
-      let speed = MOVE_SPEED;
+      let speed = MOVE_SPEED * (f.speedMul || 1);
       if (inp.aim) speed *= AIM_SPEED_MULT;
       if (isGuarding(f)) speed *= 0.34;
       if (f.wind > 0) speed *= WIND_SLOW;
@@ -694,7 +724,7 @@ export class DuelSim {
       const dot = Math.max(-1, Math.min(1, f.dir.x * dx + f.dir.y * dy + f.dir.z * dz));
       const ang = Math.acos(dot);
       if (ang > 1e-4) {
-        const maxStep = SWORD_TURN * step;
+        const maxStep = SWORD_TURN * (f.turnMul || 1) * step;
         let k = ang <= maxStep ? 1 : maxStep / ang;
         if (f.stun > 0) k *= 0.5;
         if (f.deflect > 0) k *= 0.55;
@@ -871,7 +901,7 @@ export class DuelSim {
     const dmg = (fury ? FURY_DAMAGE : DAMAGE) + (riposte ? RIPOSTE_BONUS : 0);
     if (riposte) a.riposte = 0;
     if (fury) a.fury = 0;
-    a.cutCd = CUT_CD;
+    a.cutCd = CUT_CD / (a.speedMul || 1);
     d.hp = Math.max(0, d.hp - dmg);
     const ko = !this.endless && d.hp <= 0;
     if (this.endless && d.hp <= 0) d.hp = MAX_HP;
@@ -951,7 +981,7 @@ export class DuelSim {
     f.windFury = f.fury >= 100;
     f.windAim = false;
     f.windQ = f.input.aimQ | 0;
-    f.cd = ATTACK_COOLDOWN;
+    f.cd = ATTACK_COOLDOWN / (f.speedMul || 1);
     this.events.push({ k: 'wind', i, fury: f.windFury, aimed: f.windAim, q: f.windQ });
     return true;
   }
@@ -1045,7 +1075,7 @@ export class DuelSim {
     }
     f.swing = {
       t: 0,
-      dur: SWEEP_TIME,
+      dur: SWEEP_TIME / (f.speedMul || 1),
       fromH,
       toH,
       fromT,
@@ -1985,23 +2015,29 @@ export class DuelAI {
     this.index = 1;
     // 'omega' is the very hard robot: quicker hands, tighter footwork, nearly
     // every incoming cut parried, feints, and a riposte the moment it parries.
-    this.hard = level === 'omega';
+    // 'blitz' is the ultra-fast robot: the same ruthless head on a body that
+    // moves, turns its blade and cuts at a blur.
+    this.blitz = level === 'blitz';
+    this.hard = level === 'omega' || this.blitz;
     this.reset();
   }
 
   reset() {
     const hard = this.hard;
+    const blitz = this.blitz;
     this.strafeDir = 1;
     this.strafeSwitch = 1.2 + Math.random();
     this.state = 'measure'; // measure | windup | cut | recover
-    this.timer = (hard ? 0.4 : 1.0) + Math.random() * (hard ? 0.4 : 0.8);
+    this.timer =
+      (blitz ? 0.2 : hard ? 0.4 : 1.0) + Math.random() * (blitz ? 0.2 : hard ? 0.4 : 0.8);
     this.tx = 0.92;
     this.ty = 1.45;
     this.tz = 0.3;
     this.guardSide = Math.random() < 0.5 ? -1 : 1;
     this.cutSide = 1;
     this.cutY = 1.4;
-    this.think = (hard ? 0.55 : 1.5) + Math.random() * (hard ? 0.5 : 1.2);
+    this.think =
+      (blitz ? 0.25 : hard ? 0.55 : 1.5) + Math.random() * (blitz ? 0.3 : hard ? 0.5 : 1.2);
     this.react = 0;
     this.wasCutting = false;
     this.willParry = true;
@@ -2012,6 +2048,7 @@ export class DuelAI {
   update(dt, sim) {
     if (sim.phase !== 'fight') return;
     const hard = this.hard;
+    const blitz = this.blitz;
     const me = sim.fighters[this.index];
     const foe = sim.fighters[1 - this.index];
     if (me.dead || foe.dead) {
@@ -2037,14 +2074,16 @@ export class DuelAI {
 
     // Where the player's blade is, in my own frame (x toward them, z my right).
     const blade = this.bladeInLocal(me, foe);
-    const foeCutting = foe.tipSpeed > (hard ? 1.05 : 1.4) && dist < (hard ? 3.2 : 2.9);
+    const foeCutting =
+      foe.tipSpeed > (blitz ? 0.9 : hard ? 1.05 : 1.4) && dist < (blitz ? 3.4 : hard ? 3.2 : 2.9);
     if (foeCutting && !this.wasCutting) {
       // One reaction per incoming cut: meet the edge, or step away from it.
-      this.willParry = Math.random() < (hard ? 0.88 : 0.68);
-      this.willDodge = !this.willParry && me.dashCd <= 0 && Math.random() < (hard ? 0.65 : 0.45);
-      this.react = hard ? 0.32 : 0.24;
+      this.willParry = Math.random() < (blitz ? 0.94 : hard ? 0.88 : 0.68);
+      this.willDodge =
+        !this.willParry && me.dashCd <= 0 && Math.random() < (blitz ? 0.7 : hard ? 0.65 : 0.45);
+      this.react = blitz ? 0.4 : hard ? 0.32 : 0.24;
     }
-    if (foeCutting) this.react = Math.max(this.react, hard ? 0.22 : 0.16);
+    if (foeCutting) this.react = Math.max(this.react, blitz ? 0.26 : hard ? 0.22 : 0.16);
     this.wasCutting = foeCutting;
     if (this.willDodge && foeCutting && me.dashCd <= 0 && dist < 2.3) {
       this.willDodge = false;
@@ -2092,30 +2131,30 @@ export class DuelAI {
     // Is the player open? Their blade is off the centre line, low or high,
     // they are recovering from their own cut, or they are staggered.
     const bladeOffLine =
-      Math.abs(blade.z) > (hard ? 0.16 : 0.24) ||
-      blade.y > (hard ? 1.96 : 2.02) ||
-      blade.y < (hard ? 1.0 : 0.92);
+      Math.abs(blade.z) > (blitz ? 0.12 : hard ? 0.16 : 0.24) ||
+      blade.y > (blitz ? 1.92 : hard ? 1.96 : 2.02) ||
+      blade.y < (blitz ? 1.05 : hard ? 1.0 : 0.92);
     const playerOpen =
       bladeOffLine || foe.cutCd > 0.1 || foe.stun > 0 || (hard && me.riposte > 0);
 
     // Where to meet an incoming edge: in front of my body, on the player's line.
     const meet = {
-      x: Math.max(hard ? 0.55 : 0.5, Math.min(1.15, blade.x * (hard ? 0.55 : 0.5))),
+      x: Math.max(hard ? 0.55 : 0.5, Math.min(1.15, blade.x * (blitz ? 0.6 : hard ? 0.55 : 0.5))),
       y: Math.max(0.85, Math.min(2.0, blade.y)),
-      z: Math.max(-0.85, Math.min(0.85, blade.z * (hard ? 0.95 : 0.85)))
+      z: Math.max(-0.85, Math.min(0.85, blade.z * (blitz ? 0.98 : hard ? 0.95 : 0.85)))
     };
 
     if (me.stun > 0) {
       // Staggered: the blade sags back to a plain guard.
       this.state = 'measure';
-      this.timer = Math.max(this.timer, hard ? 0.16 : 0.25);
+      this.timer = Math.max(this.timer, blitz ? 0.1 : hard ? 0.16 : 0.25);
       this.tx = 0.9;
       this.ty = 1.42;
       this.tz = this.guardSide * 0.25;
     } else if (this.state === 'measure') {
       if (this.react > 0 && this.willParry) {
         // Bring the blade across to meet the edge.
-        const k = hard ? 0.82 : 0.55;
+        const k = blitz ? 0.95 : hard ? 0.82 : 0.55;
         this.tx += (meet.x - this.tx) * k;
         this.ty += (meet.y - this.ty) * k;
         this.tz += (meet.z - this.tz) * k;
@@ -2124,14 +2163,14 @@ export class DuelAI {
         const gx = 0.92;
         const gy = 1.45;
         const gz = this.guardSide * 0.32;
-        const k = hard ? 0.32 : 0.22;
+        const k = blitz ? 0.42 : hard ? 0.32 : 0.22;
         this.tx += (gx - this.tx) * k;
         this.ty += (gy - this.ty) * k;
         this.tz += (gz - this.tz) * k;
       }
       if (canStart && (playerOpen || this.think <= 0)) {
         // Pick the open line: away from the player's blade, high if it is low.
-        const edge = hard ? 0.1 : 0.12;
+        const edge = blitz ? 0.07 : hard ? 0.1 : 0.12;
         const side = blade.z > edge ? -1 : blade.z < -edge ? 1 : this.guardSide > 0 ? -1 : 1;
         this.cutSide = side;
         if (blade.y > 1.6) this.cutY = 1.15;
@@ -2139,54 +2178,56 @@ export class DuelAI {
         else this.cutY = 1.42 + (Math.random() - 0.5) * 0.2;
         this.state = 'windup';
         this.feinted = false;
-        this.timer = (hard ? 0.15 : 0.28) + Math.random() * (hard ? 0.04 : 0.06);
+        this.timer =
+          (blitz ? 0.07 : hard ? 0.15 : 0.28) + Math.random() * (blitz ? 0.03 : hard ? 0.04 : 0.06);
       }
     } else if (this.state === 'windup') {
       // Draw the blade back on the far side of the intended cut, stepping in.
       const wx = 0.44;
       const wy = this.cutY + 0.52;
       const wz = -this.cutSide * 1.05;
-      const k = hard ? 0.55 : 0.35;
+      const k = blitz ? 0.75 : hard ? 0.55 : 0.35;
       this.tx += (wx - this.tx) * k;
       this.ty += (wy - this.ty) * k;
       this.tz += (wz - this.tz) * k;
-      forward += hard ? 0.45 : 0.3;
+      forward += blitz ? 0.6 : hard ? 0.45 : 0.3;
       if (this.timer <= 0) {
-        if (hard && !this.feinted && Math.random() < 0.35) {
+        if (hard && !this.feinted && Math.random() < (blitz ? 0.5 : 0.35)) {
           // Feint: draw back to the other side once before the real sweep.
           this.feinted = true;
           this.cutSide = -this.cutSide;
-          this.timer = 0.11;
+          this.timer = blitz ? 0.07 : 0.11;
           this.ty = this.cutY + 0.3;
         } else {
           this.state = 'cut';
-          this.timer = hard ? 0.14 : 0.2;
+          this.timer = blitz ? 0.09 : hard ? 0.14 : 0.2;
           // One committed sweep through the open point on the player's body.
           this.tx = Math.max(1.0, Math.min(2.3, dist - 0.05));
           this.ty = this.cutY;
-          this.tz = this.cutSide * (hard ? 0.7 : 0.62);
+          this.tz = this.cutSide * (blitz ? 0.78 : hard ? 0.7 : 0.62);
         }
       }
     } else if (this.state === 'cut') {
       // Committed: the edge travels through the target and stops there.
-      forward += hard ? 0.8 : 0.65;
+      forward += blitz ? 0.95 : hard ? 0.8 : 0.65;
       if (this.timer <= 0) {
         this.state = 'recover';
-        this.timer = hard ? 0.24 : 0.42;
+        this.timer = blitz ? 0.1 : hard ? 0.24 : 0.42;
       }
     } else {
       // Recover: bring the blade back to guard and reset the measure.
       const gx = 0.92;
       const gy = 1.45;
       const gz = this.guardSide * 0.32;
-      const k = hard ? 0.4 : 0.25;
+      const k = blitz ? 0.6 : hard ? 0.4 : 0.25;
       this.tx += (gx - this.tx) * k;
       this.ty += (gy - this.ty) * k;
       this.tz += (gz - this.tz) * k;
-      forward = Math.min(forward, hard ? -0.1 : -0.25);
+      forward = Math.min(forward, blitz ? -0.05 : hard ? -0.1 : -0.25);
       if (this.timer <= 0) {
         this.state = 'measure';
-        this.think = (hard ? 0.5 : 1.3) + Math.random() * (hard ? 0.55 : 1.3);
+        this.think =
+          (blitz ? 0.12 : hard ? 0.5 : 1.3) + Math.random() * (blitz ? 0.25 : hard ? 0.55 : 1.3);
         this.guardSide = Math.random() < 0.5 ? -1 : 1;
       }
     }
@@ -2221,22 +2262,26 @@ export class DuelAIGrid {
     this.index = 1;
     // 'omega' cuts the lane the player is not covering, parries almost every
     // strike, tells for far less time and counters the instant it parries.
-    this.hard = level === 'omega';
+    // 'blitz' does all that at a blur: faster cuts, shorter tells, quicker
+    // footwork and a sweeping blade that crosses the lane in a flash.
+    this.blitz = level === 'blitz';
+    this.hard = level === 'omega' || this.blitz;
     this.reset();
   }
 
   reset() {
     const hard = this.hard;
+    const blitz = this.blitz;
     this.strafeDir = 1;
     this.strafeSwitch = 1.1 + Math.random();
-    this.attackThink = hard ? 0.45 : 0.9;
+    this.attackThink = blitz ? 0.2 : hard ? 0.45 : 0.9;
     this.dodgeAt = null;
     this.dodgePlan = null;
     this.parryLine = 0;
     this.seenWind = false;
     this.tellTimer = 0;
     this.aimQ = 0;
-    this.aimThink = hard ? 0.3 : 0.5;
+    this.aimThink = blitz ? 0.2 : hard ? 0.3 : 0.5;
   }
 
   /// Which lane to hold or cut. Omega avoids the lane the player is guarding.
@@ -2251,6 +2296,7 @@ export class DuelAIGrid {
   update(dt, sim) {
     if (sim.phase !== 'fight') return;
     const hard = this.hard;
+    const blitz = this.blitz;
     const me = sim.fighters[this.index];
     const foe = sim.fighters[1 - this.index];
     if (me.dead || foe.dead) {
@@ -2286,18 +2332,23 @@ export class DuelAIGrid {
     // Never abandon the line while the player's cut is already on its way.
     const busy = foe.wind > 0 || !!foe.swing;
     if (!tellDone && !busy && this.tellTimer <= 0 && this.aimThink <= 0) {
-      this.aimThink = hard ? 0.7 + Math.random() * 0.8 : 1.4 + Math.random() * 1.6;
+      this.aimThink = blitz
+        ? 0.35 + Math.random() * 0.45
+        : hard
+          ? 0.7 + Math.random() * 0.8
+          : 1.4 + Math.random() * 1.6;
       this.aimQ = this.pickLine(foe);
     }
 
     // Read the player's windup: slide the blade into their lane to parry, or evade.
     if (foe.wind > 0 && !this.seenWind) {
       this.seenWind = true;
-      if (dist < (hard ? 3.2 : 2.95) && Math.random() < (hard ? 0.92 : 0.55)) {
-        if (Math.random() < (hard ? 0.88 : 0.7)) {
+      if (dist < (blitz ? 3.4 : hard ? 3.2 : 2.95) && Math.random() < (blitz ? 0.97 : hard ? 0.92 : 0.55)) {
+        if (Math.random() < (blitz ? 0.94 : hard ? 0.88 : 0.7)) {
           this.dodgePlan = 'parry';
           // Sometimes wait late for a perfect parry, usually come in good time.
-          this.dodgeAt = ATTACK_WINDUP * (Math.random() < (hard ? 0.55 : 0.35) ? 0.74 : 0.3);
+          this.dodgeAt =
+            ATTACK_WINDUP * (Math.random() < (blitz ? 0.65 : hard ? 0.55 : 0.35) ? 0.74 : 0.3);
           // To meet the player's cut, the AI's own lane is the mirror of it.
           this.parryLine = mirrorQ(foe.windQ | 0);
         } else if (me.dashCd <= 0 && dist < 2.7) {
@@ -2315,8 +2366,8 @@ export class DuelAIGrid {
         if (this.dodgePlan === 'parry') {
           // Drop the blade into the incoming lane; that is what parries it.
           this.aimQ = this.parryLine;
-          this.aimThink = Math.max(this.aimThink, 0.9);
-          this.attackThink = hard ? 0.12 : 0.32;
+          this.aimThink = Math.max(this.aimThink, blitz ? 0.55 : hard ? 0.9 : 0.9);
+          this.attackThink = blitz ? 0.05 : hard ? 0.12 : 0.32;
         } else if (this.dodgePlan === 'dash') {
           sim.gridSetInput(this.index, -0.75, this.strafeDir, this.aimQ);
           sim.tryDash(this.index);
@@ -2373,14 +2424,14 @@ export class DuelAIGrid {
           sim.gridStrike(this.index);
           this.attackThink = Math.max(
             this.attackThink,
-            hard ? 0.42 + Math.random() * 0.45 : 0.95 + Math.random() * 0.8
+            blitz ? 0.14 + Math.random() * 0.18 : hard ? 0.42 + Math.random() * 0.45 : 0.95 + Math.random() * 0.8
           );
         }
       } else if (this.attackThink <= 0 && canCut && dist < 2.35 && !busy) {
         // Telegraph: the blade swings to the chosen lane first, then cuts.
         this.aimQ = this.pickLine(foe);
-        this.aimThink = Math.max(this.aimThink, hard ? 0.9 : 1.2);
-        this.tellTimer = hard ? 0.24 : 0.42;
+        this.aimThink = Math.max(this.aimThink, blitz ? 0.6 : hard ? 0.9 : 1.2);
+        this.tellTimer = blitz ? 0.14 : hard ? 0.24 : 0.42;
       }
     }
 

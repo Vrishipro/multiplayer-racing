@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20261231c';
-import { bus } from '../bus.js?v=20261231c';
+import { session } from '../session.js?v=20261231d';
+import { bus } from '../bus.js?v=20261231d';
 import {
   prepareOnline,
   startBrowsing,
@@ -14,8 +14,8 @@ import {
   sendTo,
   broadcast,
   setMembers
-} from '../net.js?v=20261231c';
-import { iconDataURI } from '../icons.js?v=20261231c';
+} from '../net.js?v=20261231d';
+import { iconDataURI } from '../icons.js?v=20261231d';
 import {
   ARMORS,
   TRIMS,
@@ -24,20 +24,20 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20261231c';
-import { drawKnightPreview } from '../engine3d.js?v=20261231c';
-import * as accounts from '../accounts.js?v=20261231c';
-import { haptic } from '../haptics.js?v=20261231c';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231c';
+} from '../art.js?v=20261231d';
+import { drawKnightPreview } from '../engine3d.js?v=20261231d';
+import * as accounts from '../accounts.js?v=20261231d';
+import { haptic } from '../haptics.js?v=20261231d';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231d';
 import {
   mountGoogleButton,
   onGoogleCredential,
   signInWithApple,
   googleSignInReady,
   appleSignInReady
-} from '../oauth.js?v=20261231c';
-import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231c';
-import { omegaUnlocked } from '../omega.js?v=20261231c';
+} from '../oauth.js?v=20261231d';
+import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231d';
+import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231d';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
@@ -83,6 +83,9 @@ const CPU_LOADOUT = { armor: 0, trim: 1, cape: 2, glow: 1, blade: 2 };
 // Omega, the very hard robot unlocked by beating the Computer: amethyst armor,
 // gold trim, midnight cape, violet glow and a royal blade.
 const OMEGA_LOADOUT = { armor: 5, trim: 1, cape: 0, glow: 3, blade: 5 };
+// Blitz, the ultra-fast robot unlocked by beating Omega: azure armor, steel
+// trim, frost cape, cyan glow and a frost blade.
+const BLITZ_LOADOUT = { armor: 1, trim: 0, cape: 5, glow: 0, blade: 3 };
 
 export class MenuScene extends Phaser.Scene {
   constructor() {
@@ -386,6 +389,15 @@ export class MenuScene extends Phaser.Scene {
            <span class="btn-ic">${icon('lock', '#ffd166', 24)}</span>
            <span class="btn-text"><strong>Omega — Locked</strong><small>Beat the Computer in a duel to unlock a very hard robot</small></span>
          </button>`;
+    const blitzEntry = blitzUnlocked()
+      ? `<button class="btn btn-violet btn-lg" data-action="start-blitz">
+           <span class="btn-ic">${icon('zap', '#150b33', 24)}</span>
+           <span class="btn-text"><strong>Play vs Blitz</strong><small>Ultra-fast robot — a blur of steel that crosses the arena and strikes in a flash</small></span>
+         </button>`
+      : `<button class="btn btn-ghost btn-lg" data-action="blitz-locked">
+           <span class="btn-ic">${icon('lock', '#9fe8ff', 24)}</span>
+           <span class="btn-text"><strong>Blitz — Locked</strong><small>Beat Omega in a duel to unlock the ultra-fast robot</small></span>
+         </button>`;
 
     return `
       <section class="hero">
@@ -401,10 +413,7 @@ export class MenuScene extends Phaser.Scene {
             <span class="btn-text"><strong>Play vs Computer</strong><small>Practice duel against a blade AI</small></span>
           </button>
           ${omegaEntry}
-          <button class="btn btn-violet btn-lg" data-action="slowmo">
-            <span class="btn-ic">${icon('hourglass', '#150b33', 24)}</span>
-            <span class="btn-text"><strong>Slow-Mo Duel</strong><small>Cinematic fight in slow motion — see every attack and parry</small></span>
-          </button>
+          ${blitzEntry}
           <button class="btn btn-gold btn-lg" data-action="tutorial">
             <span class="btn-ic">${icon('graduation-cap', '#201203', 24)}</span>
             <span class="btn-text"><strong>Tutorial</strong><small>Guided drill for both styles: free sword and grid sword</small></span>
@@ -443,26 +452,28 @@ export class MenuScene extends Phaser.Scene {
   // --- sword style chooser (asked before every solo duel) -------------------
 
   chooseSword(kind) {
-    this.pendingDuel =
-      kind === 'slowmo' ? 'slowmo' : kind === 'omega' && omegaUnlocked() ? 'omega' : 'ai';
+    if (kind === 'blitz' && blitzUnlocked()) this.pendingDuel = 'blitz';
+    else if (kind === 'omega' && omegaUnlocked()) this.pendingDuel = 'omega';
+    else this.pendingDuel = 'ai';
     haptic('tick');
     sfx('tap');
     this.go('style');
   }
 
   renderStyleChoice() {
-    const slow = this.pendingDuel === 'slowmo';
     const omega = this.pendingDuel === 'omega';
-    const sub = slow
-      ? 'Slow-Mo Duel · pick how the blades fight'
+    const blitz = this.pendingDuel === 'blitz';
+    const sub = blitz
+      ? 'Blitz · Ultra-Fast — a blur of steel that crosses the arena and cuts in a flash.'
       : omega
         ? 'Omega · Very Hard — parries almost every cut, feints and ripostes. Bring your best.'
         : 'Play vs Computer · pick how the blades fight';
+    const badge = blitz ? 'zap' : omega ? 'skull' : 'swords';
     return `
       <section class="menu-card narrow">
         <button class="link-back" data-action="back" data-to="home">${icon('chevron-left', '#e9e6ff', 18)} Back</button>
         <div class="card-title">
-          <div class="title-badge">${icon(omega ? 'skull' : 'swords', '#ffd166', 24)}</div>
+          <div class="title-badge">${icon(badge, '#ffd166', 24)}</div>
           <div>
             <h2>Choose your sword fight</h2>
             <p class="muted">${sub}</p>
@@ -1484,15 +1495,15 @@ export class MenuScene extends Phaser.Scene {
     this.scene.start('Fight');
   }
 
-  startSlowMo() {
+  startBlitz() {
     if (this.starting) return;
     this.starting = true;
     this.keepNet = false;
     closeNet();
     session.mode = 'ai';
     session.tutorial = false;
-    session.slowmo = true;
-    session.aiLevel = 'normal';
+    session.slowmo = false;
+    session.aiLevel = 'blitz';
     session.code = '';
     session.players = null;
     session.localIndex = 0;
@@ -1500,7 +1511,7 @@ export class MenuScene extends Phaser.Scene {
     session.view = this.viewPref;
     session.swordMode = this.swordPref;
     session.p1 = { username: this.profile.username, loadout: normalizeLoadout(this.profile.loadout) };
-    session.p2 = { username: 'Computer', loadout: normalizeLoadout(CPU_LOADOUT) };
+    session.p2 = { username: 'Blitz', loadout: normalizeLoadout(BLITZ_LOADOUT) };
     unlockAudio();
     haptic('guard');
     sfx('swing');
@@ -1606,8 +1617,18 @@ export class MenuScene extends Phaser.Scene {
         sfx('tap');
         this.showToast('Locked — beat the Computer in a duel to unlock Omega.');
         break;
-      case 'slowmo':
-        this.chooseSword('slowmo');
+      case 'start-blitz':
+        if (blitzUnlocked()) this.chooseSword('blitz');
+        else {
+          haptic('tick');
+          sfx('tap');
+          this.showToast('Beat Omega in a duel to unlock Blitz.');
+        }
+        break;
+      case 'blitz-locked':
+        haptic('tick');
+        sfx('tap');
+        this.showToast('Locked — beat Omega in a duel to unlock Blitz.');
         break;
       case 'pick-sword':
         this.swordPref = target.dataset.sword === 'grid' ? 'grid' : 'free';
@@ -1617,7 +1638,7 @@ export class MenuScene extends Phaser.Scene {
           // Preference still applies to this session.
         }
         session.swordMode = this.swordPref;
-        if (this.pendingDuel === 'slowmo') this.startSlowMo();
+        if (this.pendingDuel === 'blitz') this.startBlitz();
         else if (this.pendingDuel === 'omega') this.startOmega();
         else this.startAI();
         break;

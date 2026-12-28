@@ -3,11 +3,11 @@
 // rival's body and ringing off the rival's blade when the two swords meet, in
 // a close over-the-shoulder duel camera with an optional first-person view.
 
-import { session, localIndex } from '../session.js?v=20261231c';
-import { bus } from '../bus.js?v=20261231c';
-import { send, broadcast, closeNet } from '../net.js?v=20261231c';
-import { haptic } from '../haptics.js?v=20261231c';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231c';
+import { session, localIndex } from '../session.js?v=20261231d';
+import { bus } from '../bus.js?v=20261231d';
+import { send, broadcast, closeNet } from '../net.js?v=20261231d';
+import { haptic } from '../haptics.js?v=20261231d';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231d';
 import {
   DuelSim,
   DuelAI,
@@ -27,11 +27,11 @@ import {
   FURY_DAMAGE,
   PARRY_CD,
   mirrorQ
-} from '../duel.js?v=20261231c';
-import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20261231c';
-import { recordResult, getCurrentProfile } from '../accounts.js?v=20261231c';
-import { unlockOmega } from '../omega.js?v=20261231c';
-import { START_X, lineBlocked } from '../arena.js?v=20261231c';
+} from '../duel.js?v=20261231d';
+import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20261231d';
+import { recordResult, getCurrentProfile } from '../accounts.js?v=20261231d';
+import { unlockOmega, unlockBlitz } from '../omega.js?v=20261231d';
+import { START_X, lineBlocked } from '../arena.js?v=20261231d';
 import {
   FLOOR_Y,
   STANCE_POSES,
@@ -42,7 +42,7 @@ import {
   projectPoint,
   renderWorld,
   paletteFor
-} from '../engine3d.js?v=20261231c';
+} from '../engine3d.js?v=20261231d';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 const FONT = "'Trebuchet MS', 'Avenir Next', system-ui, sans-serif";
@@ -249,9 +249,13 @@ export class FightScene extends Phaser.Scene {
       this.swordMode
     );
     this.sim.endless = this.tutorial;
+    const aiLevel =
+      session.aiLevel === 'blitz' ? 'blitz' : session.aiLevel === 'omega' ? 'omega' : 'normal';
     if (this.mode === 'ai' && !this.tutorial) {
-      const level = session.aiLevel === 'omega' ? 'omega' : 'normal';
-      this.ai = this.gridMode ? new DuelAIGrid(level) : new DuelAI(level);
+      this.ai = this.gridMode ? new DuelAIGrid(aiLevel) : new DuelAI(aiLevel);
+      // Blitz, the ultra-fast robot, moves, turns its blade and dashes far
+      // quicker than any other fighter.
+      if (aiLevel === 'blitz') this.sim.setQuickness(1, 1.5, 1.55, 0.55);
     } else {
       this.ai = null;
     }
@@ -275,6 +279,7 @@ export class FightScene extends Phaser.Scene {
     this.matchOverShown = false;
     this.recorded = false;
     this.omegaUnlockedNow = false;
+    this.blitzUnlockedNow = false;
     this.overAt = 0;
     this.opponentLeft = false;
     this.disconnected = false;
@@ -1900,7 +1905,9 @@ export class FightScene extends Phaser.Scene {
       const winName = TEAM_NAMES[this.winner === 1 ? 1 : 0];
       this.endSub.setText(won ? `Your ${TEAM_NAMES[myTeam]} team wins the battle!` : `${winName} team wins the battle.`);
     } else {
-      const unlockNote = won && this.omegaUnlockedNow ? ' Omega unlocked in the main menu!' : '';
+      let unlockNote = '';
+      if (won && this.omegaUnlockedNow) unlockNote = ' Omega unlocked in the main menu!';
+      else if (won && this.blitzUnlockedNow) unlockNote = ' Blitz unlocked in the main menu!';
       this.endSub.setText(won ? `You defeated ${opponentName}!${unlockNote}` : `${opponentName} wins the duel.`);
     }
     const prof = getCurrentProfile();
@@ -2958,10 +2965,13 @@ export class FightScene extends Phaser.Scene {
     this.winner = winnerTeam;
     const won = this.players[this.local].team === winnerTeam;
     recordResult(won);
-    // Beating the default Computer in a solo duel unlocks the Omega robot.
+    // Beating the Computer unlocks Omega; beating Omega unlocks Blitz. The
+    // solo robot ladder runs Computer -> Omega -> Blitz.
     this.omegaUnlockedNow = false;
-    if (won && this.mode === 'ai' && !this.tutorial && session.aiLevel !== 'omega') {
-      this.omegaUnlockedNow = unlockOmega();
+    this.blitzUnlockedNow = false;
+    if (won && this.mode === 'ai' && !this.tutorial) {
+      if (session.aiLevel === 'normal') this.omegaUnlockedNow = unlockOmega();
+      else if (session.aiLevel === 'omega') this.blitzUnlockedNow = unlockBlitz();
     }
     this.overAt = this.time.now + (this.slowmo ? 2400 : 1150);
     this.time.delayedCall(520, () => {
@@ -3173,7 +3183,7 @@ export class FightScene extends Phaser.Scene {
     this.tutorial = false;
     this.tutorialComplete = false;
     this.sim.endless = false;
-    const level = session.aiLevel === 'omega' ? 'omega' : 'normal';
+    const level = session.aiLevel === 'blitz' ? 'blitz' : session.aiLevel === 'omega' ? 'omega' : 'normal';
     this.ai = this.gridMode ? new DuelAIGrid(level) : new DuelAI(level);
     this.profiles[1] = {
       username: 'Computer',
@@ -3314,6 +3324,7 @@ export class FightScene extends Phaser.Scene {
     this.matchOverShown = false;
     this.recorded = false;
     this.omegaUnlockedNow = false;
+    this.blitzUnlockedNow = false;
     this.disconnected = false;
     this.rematchWaiting = false;
     this.opponentLeft = false;
