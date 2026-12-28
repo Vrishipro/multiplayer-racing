@@ -3,11 +3,11 @@
 // rival's body and ringing off the rival's blade when the two swords meet, in
 // a close over-the-shoulder duel camera with an optional first-person view.
 
-import { session, localIndex } from '../session.js?v=20261231i';
-import { bus } from '../bus.js?v=20261231i';
-import { send, broadcast, closeNet } from '../net.js?v=20261231i';
-import { haptic } from '../haptics.js?v=20261231i';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231i';
+import { session, localIndex } from '../session.js?v=20261231j';
+import { bus } from '../bus.js?v=20261231j';
+import { send, broadcast, closeNet } from '../net.js?v=20261231j';
+import { haptic } from '../haptics.js?v=20261231j';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231j';
 import {
   DuelSim,
   DuelAI,
@@ -27,11 +27,11 @@ import {
   FURY_DAMAGE,
   PARRY_CD,
   mirrorQ
-} from '../duel.js?v=20261231i';
-import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20261231i';
-import { recordResult, getCurrentProfile } from '../accounts.js?v=20261231i';
-import { unlockOmega, unlockBlitz } from '../omega.js?v=20261231i';
-import { START_X, lineBlocked } from '../arena.js?v=20261231i';
+} from '../duel.js?v=20261231j';
+import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20261231j';
+import { recordResult, getCurrentProfile } from '../accounts.js?v=20261231j';
+import { unlockOmega, unlockBlitz } from '../omega.js?v=20261231j';
+import { START_X, lineBlocked } from '../arena.js?v=20261231j';
 import {
   FLOOR_Y,
   STANCE_POSES,
@@ -42,7 +42,7 @@ import {
   projectPoint,
   renderWorld,
   paletteFor
-} from '../engine3d.js?v=20261231i';
+} from '../engine3d.js?v=20261231j';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 const FONT = "'Trebuchet MS', 'Avenir Next', system-ui, sans-serif";
@@ -308,6 +308,7 @@ export class FightScene extends Phaser.Scene {
     this.effectiveMode = this.camMode;
     // The sword follows this point on the screen, wherever the pointer goes.
     this.swordCursor = { x: this.scale.gameSize.width / 2, y: this.scale.gameSize.height * 0.45 };
+    this.fpAimDir = null;
     this.cursorKeys = null;
     // Grid duel pointer bookkeeping.
     this.aimPointerId = null;
@@ -2420,13 +2421,16 @@ export class FightScene extends Phaser.Scene {
     const cy = cam.cy;
     const W = this.W;
     const P = v.palette;
-    const bladeLen = Math.max(130, Math.min(W * 0.56, L.arenaH * 0.74));
-    const bob = Math.sin(time * 0.0021 + 0.6) * bladeLen * 0.022;
+    const baseLen = Math.max(130, Math.min(W * 0.56, L.arenaH * 0.74));
+    let bladeLen = baseLen;
+    const bob = Math.sin(time * 0.0021 + 0.6) * baseLen * 0.022;
     const wind = clamp(v.fpWind || 0, 0, 1);
     const swing = clamp(v.fpSwing || 0, 0, 1);
 
-    // The first-person sword follows the cursor: the grip drifts toward it and
-    // the blade points straight at it. In the grid duel it follows the lane.
+    // The first-person sword is anchored at the centre of the view: the blade
+    // points out from the centre and its tip rests right under the cursor, so
+    // the sword matches the mouse wherever it moves. In the grid duel it
+    // follows the aimed lane instead.
     let hxp;
     let hyp;
     let fdx;
@@ -2438,22 +2442,23 @@ export class FightScene extends Phaser.Scene {
       fdx = aim.dx;
       fdy = aim.dy;
     } else {
-      hxp = cx + W * 0.2 + clamp((this.swordCursor.x - cx) * 0.14, -W * 0.18, W * 0.18);
-      hyp =
-        cy +
-        L.arenaH * 0.34 +
-        clamp((this.swordCursor.y - cy) * 0.12, -L.arenaH * 0.22, L.arenaH * 0.22) +
-        bob;
-      fdx = this.swordCursor.x - hxp;
-      fdy = this.swordCursor.y - hyp;
-      const fl = Math.hypot(fdx, fdy);
-      if (fl < 24) {
-        fdx = -0.45;
-        fdy = -0.89;
+      hxp = cx;
+      hyp = cy + bob * 0.5;
+      const mx = this.swordCursor.x - hxp;
+      const my = this.swordCursor.y - hyp;
+      const reach = Math.hypot(mx, my);
+      if (reach < 18) {
+        // No direction to read at the exact centre: hold the last one.
+        fdx = this.fpAimDir ? this.fpAimDir.x : -0.16;
+        fdy = this.fpAimDir ? this.fpAimDir.y : -0.99;
       } else {
-        fdx /= fl;
-        fdy /= fl;
+        fdx = mx / reach;
+        fdy = my / reach;
+        this.fpAimDir = { x: fdx, y: fdy };
       }
+      // Stretch the blade from the centre of the screen out to the pointer,
+      // within limits so it still reads as a sword up close.
+      bladeLen = clamp(reach / 1.1, baseLen * 0.45, baseLen * 1.55);
     }
     const restH = { x: hxp, y: hyp };
     const restD = { x: fdx, y: fdy };
@@ -3345,6 +3350,7 @@ export class FightScene extends Phaser.Scene {
     this.countdownText.setVisible(false).setAlpha(1).setScale(1);
     this.lastCountdownText = '';
     this.swordCursor = { x: this.W / 2, y: this.H * 0.45 };
+    this.fpAimDir = null;
     this.aimPointerId = null;
     this.swordDownAt = 0;
     this.swordMoved = false;

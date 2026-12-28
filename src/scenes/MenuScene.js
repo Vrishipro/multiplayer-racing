@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20261231i';
-import { bus } from '../bus.js?v=20261231i';
+import { session } from '../session.js?v=20261231j';
+import { bus } from '../bus.js?v=20261231j';
 import {
   prepareOnline,
   startBrowsing,
@@ -14,8 +14,8 @@ import {
   sendTo,
   broadcast,
   setMembers
-} from '../net.js?v=20261231i';
-import { iconDataURI } from '../icons.js?v=20261231i';
+} from '../net.js?v=20261231j';
+import { iconDataURI } from '../icons.js?v=20261231j';
 import {
   ARMORS,
   TRIMS,
@@ -24,21 +24,21 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20261231i';
-import { drawKnightPreview } from '../engine3d.js?v=20261231i';
-import * as accounts from '../accounts.js?v=20261231i';
-import { haptic } from '../haptics.js?v=20261231i';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231i';
+} from '../art.js?v=20261231j';
+import { drawKnightPreview } from '../engine3d.js?v=20261231j';
+import * as accounts from '../accounts.js?v=20261231j';
+import { haptic } from '../haptics.js?v=20261231j';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231j';
 import {
   mountGoogleButton,
   onGoogleCredential,
   signInWithApple,
   googleSignInReady,
   appleSignInReady
-} from '../oauth.js?v=20261231i';
-import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231i';
-import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231i';
-import * as cloud from '../cloud.js?v=20261231i';
+} from '../oauth.js?v=20261231j';
+import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231j';
+import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231j';
+import * as cloud from '../cloud.js?v=20261231j';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
