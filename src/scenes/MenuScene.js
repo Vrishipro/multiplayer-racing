@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js';
-import { bus } from '../bus.js';
+import { session } from '../session.js?v=20261229a';
+import { bus } from '../bus.js?v=20261229a';
 import {
   prepareOnline,
   startBrowsing,
@@ -14,8 +14,8 @@ import {
   sendTo,
   broadcast,
   setMembers
-} from '../net.js';
-import { iconDataURI } from '../icons.js';
+} from '../net.js?v=20261229a';
+import { iconDataURI } from '../icons.js?v=20261229a';
 import {
   ARMORS,
   TRIMS,
@@ -24,11 +24,11 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js';
-import { drawKnightPreview } from '../engine3d.js';
-import * as accounts from '../accounts.js';
-import { haptic } from '../haptics.js';
-import { sfx, unlockAudio } from '../sfx.js';
+} from '../art.js?v=20261229a';
+import { drawKnightPreview } from '../engine3d.js?v=20261229a';
+import * as accounts from '../accounts.js?v=20261229a';
+import { haptic } from '../haptics.js?v=20261229a';
+import { sfx, unlockAudio } from '../sfx.js?v=20261229a';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
