@@ -9,7 +9,7 @@
 // When the owner fills in src/cloud-config.js, that shared backend is used by
 // every visitor instead and the setup screen disappears for players.
 
-import { cloudUrl, cloudAnonKey } from './cloud-config.js?v=20261231f';
+import { cloudUrl, cloudAnonKey } from './cloud-config.js?v=20261231g';
 
 const CONFIG_KEY = 'bladequad.cloud.config';
 const SESSION_KEY = 'bladequad.cloud.session';
@@ -144,7 +144,9 @@ async function call(cfg, path, options = {}) {
   try {
     const headers = {
       apikey: cfg.key,
-      Authorization: 'Bearer ' + (options.token || cfg.key),
+      // The anon key only ever travels in the apikey header; a signed-in
+      // player's own access token is the one sent as the bearer.
+      ...(options.token ? { Authorization: 'Bearer ' + options.token } : {}),
       ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       ...(options.headers || {})
     };

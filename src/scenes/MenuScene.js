@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20261231f';
-import { bus } from '../bus.js?v=20261231f';
+import { session } from '../session.js?v=20261231g';
+import { bus } from '../bus.js?v=20261231g';
 import {
   prepareOnline,
   startBrowsing,
@@ -14,8 +14,8 @@ import {
   sendTo,
   broadcast,
   setMembers
-} from '../net.js?v=20261231f';
-import { iconDataURI } from '../icons.js?v=20261231f';
+} from '../net.js?v=20261231g';
+import { iconDataURI } from '../icons.js?v=20261231g';
 import {
   ARMORS,
   TRIMS,
@@ -24,21 +24,21 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20261231f';
-import { drawKnightPreview } from '../engine3d.js?v=20261231f';
-import * as accounts from '../accounts.js?v=20261231f';
-import { haptic } from '../haptics.js?v=20261231f';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231f';
+} from '../art.js?v=20261231g';
+import { drawKnightPreview } from '../engine3d.js?v=20261231g';
+import * as accounts from '../accounts.js?v=20261231g';
+import { haptic } from '../haptics.js?v=20261231g';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231g';
 import {
   mountGoogleButton,
   onGoogleCredential,
   signInWithApple,
   googleSignInReady,
   appleSignInReady
-} from '../oauth.js?v=20261231f';
-import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231f';
-import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231f';
-import * as cloud from '../cloud.js?v=20261231f';
+} from '../oauth.js?v=20261231g';
+import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231g';
+import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231g';
+import * as cloud from '../cloud.js?v=20261231g';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
@@ -108,7 +108,9 @@ create policy "Profiles are created by their owner" on public.profiles
   for insert with check (auth.uid() = id);
 drop policy if exists "Profiles are updated by their owner" on public.profiles;
 create policy "Profiles are updated by their owner" on public.profiles
-  for update using (auth.uid() = id) with check (auth.uid() = id);`;
+  for update using (auth.uid() = id) with check (auth.uid() = id);
+grant usage on schema public to anon, authenticated;
+grant select, insert, update on table public.profiles to authenticated;`;
 
 export class MenuScene extends Phaser.Scene {
   constructor() {
