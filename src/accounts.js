@@ -2,11 +2,13 @@
 // fighters, a friends list and win/loss records. Profiles stay on this device;
 // the online duel itself runs peer-to-peer.
 //
-// Google and Apple sign-in link a profile to a provider identity on this
-// device (the OAuth popup needs app credentials that a static game does not
-// ship with). The provider account is remembered and signs straight back in.
+// Cross-device sync: when a Supabase project is set up (see cloud.js), the
+// same accounts can sign in through the cloud and their profile follows them
+// to any device. The local account store then acts as the offline cache.
+// Google and Apple sign-in link the cloud session to a provider identity.
 
-import { DEFAULT_LOADOUT, normalizeLoadout, cloneLoadout } from './art.js?v=20261231d';
+import { DEFAULT_LOADOUT, normalizeLoadout, cloneLoadout } from './art.js?v=20261231e';
+import * as cloud from './cloud.js?v=20261231e';
 
 const STORE_KEY = 'bladequad.accounts.v2';
 const SESSION_KEY = 'bladequad.session.v2';
@@ -153,6 +155,7 @@ function toProfile(account) {
     loadout: normalizeLoadout(account.loadout),
     signedIn: true,
     provider: account.provider || 'local',
+    cloud: !!account.cloudId,
     stats: { wins: account.stats?.wins || 0, losses: account.stats?.losses || 0 },
     friends: Array.isArray(account.friends) ? account.friends.slice() : []
   };
@@ -167,6 +170,7 @@ export function getCurrentProfile() {
     loadout: normalizeLoadout(guest.loadout),
     signedIn: false,
     provider: null,
+    cloud: false,
     stats: { wins: guest.stats.wins || 0, losses: guest.stats.losses || 0 },
     friends: []
   };
@@ -232,6 +236,11 @@ export async function signIn(username, password) {
 
 export function signOut() {
   setSessionName(null);
+  try {
+    cloud.signOut().catch(() => {});
+  } catch (error) {
+    // Local sign-out still stands.
+  }
 }
 
 function providerName(provider) {
@@ -301,6 +310,170 @@ export async function providerSignIn(provider, identity) {
   return { ok: true, profile: toProfile(account), created: true };
 }
 
+// --- cross-device cloud sync ------------------------------------------------
+
+function cleanCloudRow(row, fallbackName) {
+  const name =
+    row && typeof row.username === 'string' && row.username.trim()
+      ? row.username.trim().slice(0, 14)
+      : fallbackName || 'Player';
+  const friends =
+    row && Array.isArray(row.friends)
+      ? row.friends.filter((f) => typeof f === 'string' && f.trim()).slice(0, 50)
+      : [];
+  const stats = (row && row.stats) || {};
+  return {
+    username: name,
+    loadout: normalizeLoadout(row && row.loadout),
+    friends,
+    stats: {
+      wins: Math.max(0, Math.floor(Number(stats.wins) || 0)),
+      losses: Math.max(0, Math.floor(Number(stats.losses) || 0))
+    }
+  };
+}
+
+/// Mirrors a cloud profile into the local account store, so every screen
+/// works on it and the game keeps playing offline afterwards.
+function mirrorCloudAccount(session, row, provider) {
+  const fallback = session.username || usernameFromEmail(session.email) || 'Player';
+  const data = cleanCloudRow(row, fallback);
+  const accounts = loadAccounts();
+  const lower = data.username.toLowerCase();
+  const previous = accounts[lower];
+  const account = {
+    username: data.username,
+    salt: null,
+    hash: null,
+    provider: provider === 'google' || provider === 'apple' ? provider : 'cloud',
+    providerId: 'cloud:' + session.userId,
+    cloudId: session.userId,
+    email: session.email || null,
+    createdAt: (previous && previous.createdAt) || Date.now(),
+    loadout: data.loadout,
+    friends: data.friends,
+    stats: data.stats
+  };
+  accounts[lower] = account;
+  saveAccounts(accounts);
+  setSessionName(lower);
+  return account;
+}
+
+/// Loads the player's cloud profile, creating an empty one on first sign-in.
+async function ensureCloudProfile(session, defaultName) {
+  const got = await cloud.fetchProfile(session);
+  if (!got.ok) return { ok: false, error: got.error };
+  const active = got.session || session;
+  if (got.row) return { ok: true, session: active, row: got.row };
+  const name = String(defaultName || session.username || usernameFromEmail(session.email) || 'Player')
+    .trim()
+    .slice(0, 14);
+  const row = {
+    username: name || 'Player',
+    loadout: cloneLoadout(DEFAULT_LOADOUT),
+    friends: [],
+    stats: { wins: 0, losses: 0 }
+  };
+  const pushed = await cloud.pushProfile(active, row);
+  if (!pushed.ok) return { ok: false, error: pushed.error };
+  return { ok: true, session: active, row };
+}
+
+// The last save sent to the cloud, so a refresh never reads ahead of it.
+let lastCloudPush = null;
+
+function pushToCloud(account) {
+  if (!account || !account.cloudId) return;
+  const session = cloud.cloudSession();
+  if (!session) return;
+  try {
+    lastCloudPush = cloud
+      .pushProfile(session, {
+        username: account.username,
+        loadout: account.loadout,
+        friends: account.friends,
+        stats: account.stats
+      })
+      .catch(() => {});
+  } catch (error) {
+    // Offline: the local copy is already saved and syncs on the next change.
+  }
+}
+
+/// Creates a cloud account and signs in with it.
+export async function cloudSignUp(username, password) {
+  const name = String(username || '').trim();
+  if (!validUsername(name)) {
+    return { ok: false, error: 'Username: 3–14 letters, numbers or underscores.' };
+  }
+  const pwError = checkPassword(password);
+  if (pwError) return { ok: false, error: pwError };
+  const res = await cloud.signUp(name, password);
+  if (!res.ok) return { ok: false, error: res.error };
+  const fresh = await ensureCloudProfile(res.session, name);
+  if (!fresh.ok) return { ok: false, error: fresh.error };
+  const account = mirrorCloudAccount(fresh.session, fresh.row, 'cloud');
+  return { ok: true, profile: toProfile(account) };
+}
+
+/// Signs in to an existing cloud account from any device.
+export async function cloudSignIn(username, password) {
+  const name = String(username || '').trim();
+  if (!name) return { ok: false, error: 'Enter your username.' };
+  if (!password) return { ok: false, error: 'Enter your password.' };
+  const res = await cloud.signIn(name, password);
+  if (!res.ok) return { ok: false, error: res.error };
+  const fresh = await ensureCloudProfile(res.session, name);
+  if (!fresh.ok) return { ok: false, error: fresh.error };
+  const account = mirrorCloudAccount(fresh.session, fresh.row, 'cloud');
+  return { ok: true, profile: toProfile(account) };
+}
+
+/// Finishes a Google or Apple sign-in that came back from the cloud.
+export async function adoptCloudOAuth(session) {
+  if (!session || !session.userId) return { ok: false, error: 'Sign-in did not finish.' };
+  const fallback = session.username || usernameFromEmail(session.email) || 'Player';
+  const fresh = await ensureCloudProfile(session, fallback);
+  if (!fresh.ok) return { ok: false, error: fresh.error };
+  const provider =
+    session.provider === 'google' ? 'google' : session.provider === 'apple' ? 'apple' : 'cloud';
+  const account = mirrorCloudAccount(fresh.session, fresh.row, provider);
+  return { ok: true, profile: toProfile(account) };
+}
+
+/// Pulls the latest cloud profile for the signed-in account (called when the
+/// menu opens, so progress from another device shows up). Returns the fresh
+/// profile, or null when there is nothing to refresh or the cloud is away.
+export async function refreshCloudProfile() {
+  const account = getCurrentAccount();
+  if (!account || !account.cloudId) return null;
+  if (!cloud.cloudSession()) return null;
+  if (lastCloudPush) {
+    try {
+      await lastCloudPush;
+    } catch (error) {
+      // The refresh below still gets whatever the cloud has.
+    }
+    lastCloudPush = null;
+  }
+  // Read the session again: a save may have renewed it while this waited.
+  const session = cloud.cloudSession();
+  if (!session) return null;
+  const got = await cloud.fetchProfile(session);
+  if (!got.ok || !got.row) return null;
+  const accounts = loadAccounts();
+  const lower = account.username.toLowerCase();
+  const stored = accounts[lower];
+  if (!stored || stored.cloudId !== account.cloudId) return null;
+  const data = cleanCloudRow(got.row, stored.username);
+  stored.loadout = data.loadout;
+  stored.friends = data.friends;
+  stored.stats = data.stats;
+  saveAccounts(accounts);
+  return toProfile(stored);
+}
+
 // --- save fighter / stats ---------------------------------------------------
 
 export function saveLoadout(loadout) {
@@ -312,6 +485,7 @@ export function saveLoadout(loadout) {
     if (stored) {
       stored.loadout = clean;
       saveAccounts(accounts);
+      pushToCloud(stored);
       return toProfile(stored);
     }
   }
@@ -331,6 +505,7 @@ export function recordResult(won) {
     if (won) stored.stats.wins = (stored.stats.wins || 0) + 1;
     else stored.stats.losses = (stored.stats.losses || 0) + 1;
     saveAccounts(accounts);
+    pushToCloud(stored);
     return toProfile(stored);
   }
   const guest = loadGuest();
@@ -377,6 +552,7 @@ export function addFriend(name) {
   const canonical = accountByUsername(accounts, friend)?.username || friend;
   stored.friends.push(canonical);
   saveAccounts(accounts);
+  pushToCloud(stored);
   return { ok: true, username: canonical };
 }
 
@@ -388,8 +564,10 @@ export function removeFriend(name) {
   if (!stored || !Array.isArray(stored.friends)) return;
   stored.friends = stored.friends.filter((f) => f.toLowerCase() !== String(name).toLowerCase());
   saveAccounts(accounts);
+  pushToCloud(stored);
 }
 
 export function providerLabel(provider) {
+  if (provider === 'cloud') return 'Cloud account';
   return providerName(provider);
 }

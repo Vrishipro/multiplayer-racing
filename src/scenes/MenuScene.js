@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20261231d';
-import { bus } from '../bus.js?v=20261231d';
+import { session } from '../session.js?v=20261231e';
+import { bus } from '../bus.js?v=20261231e';
 import {
   prepareOnline,
   startBrowsing,
@@ -14,8 +14,8 @@ import {
   sendTo,
   broadcast,
   setMembers
-} from '../net.js?v=20261231d';
-import { iconDataURI } from '../icons.js?v=20261231d';
+} from '../net.js?v=20261231e';
+import { iconDataURI } from '../icons.js?v=20261231e';
 import {
   ARMORS,
   TRIMS,
@@ -24,20 +24,21 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20261231d';
-import { drawKnightPreview } from '../engine3d.js?v=20261231d';
-import * as accounts from '../accounts.js?v=20261231d';
-import { haptic } from '../haptics.js?v=20261231d';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231d';
+} from '../art.js?v=20261231e';
+import { drawKnightPreview } from '../engine3d.js?v=20261231e';
+import * as accounts from '../accounts.js?v=20261231e';
+import { haptic } from '../haptics.js?v=20261231e';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231e';
 import {
   mountGoogleButton,
   onGoogleCredential,
   signInWithApple,
   googleSignInReady,
   appleSignInReady
-} from '../oauth.js?v=20261231d';
-import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231d';
-import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231d';
+} from '../oauth.js?v=20261231e';
+import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231e';
+import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231e';
+import * as cloud from '../cloud.js?v=20261231e';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
@@ -86,6 +87,28 @@ const OMEGA_LOADOUT = { armor: 5, trim: 1, cape: 0, glow: 3, blade: 5 };
 // Blitz, the ultra-fast robot unlocked by beating Omega: azure armor, steel
 // trim, frost cape, cyan glow and a frost blade.
 const BLITZ_LOADOUT = { armor: 1, trim: 0, cape: 5, glow: 0, blade: 3 };
+
+// One-time database setup shown on the cloud sync screen, run in Supabase's
+// SQL editor: a profiles row per account, readable and writable only by its
+// owner. Safe to run again.
+const CLOUD_SQL = `create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  username text not null,
+  loadout jsonb not null default '{}'::jsonb,
+  friends jsonb not null default '[]'::jsonb,
+  stats jsonb not null default '{"wins":0,"losses":0}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+alter table public.profiles enable row level security;
+drop policy if exists "Profiles are readable by their owner" on public.profiles;
+create policy "Profiles are readable by their owner" on public.profiles
+  for select using (auth.uid() = id);
+drop policy if exists "Profiles are created by their owner" on public.profiles;
+create policy "Profiles are created by their owner" on public.profiles
+  for insert with check (auth.uid() = id);
+drop policy if exists "Profiles are updated by their owner" on public.profiles;
+create policy "Profiles are updated by their owner" on public.profiles
+  for update using (auth.uid() = id) with check (auth.uid() = id);`;
 
 export class MenuScene extends Phaser.Scene {
   constructor() {
@@ -185,6 +208,55 @@ export class MenuScene extends Phaser.Scene {
 
     this.layout(this.scale.gameSize);
     this.render();
+    this.finishCloudEntry();
+  }
+
+  /// Finishes a Google or Apple sign-in that came back from the cloud, then
+  /// refreshes a cloud account in the background so progress made on another
+  /// device shows up here.
+  async finishCloudEntry() {
+    let changed = false;
+    let notice = '';
+    try {
+      const redirect = await cloud.consumeOAuthRedirect();
+      if (redirect) {
+        if (redirect.error) {
+          notice = redirect.error;
+        } else if (redirect.session) {
+          const result = await accounts.adoptCloudOAuth(redirect.session);
+          if (result.ok) {
+            this.profile = result.profile;
+            this.draftLoadout = cloneLoadout(result.profile.loadout);
+            changed = true;
+            notice = `Signed in as ${result.profile.username}.`;
+          } else {
+            notice = result.error || 'Could not finish the sign-in.';
+          }
+        }
+      }
+    } catch (error) {
+      notice = 'Could not finish the sign-in. Check your connection and try again.';
+    }
+    if (!changed) {
+      try {
+        const fresh = await accounts.refreshCloudProfile();
+        if (fresh) {
+          this.profile = fresh;
+          this.draftLoadout = cloneLoadout(fresh.loadout);
+          changed = true;
+        }
+      } catch (error) {
+        // Offline: keep the profile cached on this device.
+      }
+    }
+    // The player may have already moved on to a duel before the cloud answered.
+    if (this.starting || !this.root || !this.root.parentNode) return;
+    if (changed && this.screen === 'home') {
+      haptic('parry');
+      sfx('win');
+      this.render();
+    }
+    if (notice) this.showToast(notice);
   }
 
   // --- backdrop -------------------------------------------------------------
@@ -234,6 +306,9 @@ export class MenuScene extends Phaser.Scene {
     switch (this.screen) {
       case 'auth':
         body = this.renderAuth();
+        break;
+      case 'cloud':
+        body = this.renderCloud();
         break;
       case 'provider':
         body = this.renderProvider();
@@ -314,6 +389,9 @@ export class MenuScene extends Phaser.Scene {
     if (this.screen === 'auth') {
       const form = this.root.querySelector('#auth-form');
       if (form) form.addEventListener('submit', (event) => this.submitAuth(event));
+    } else if (this.screen === 'cloud') {
+      const form = this.root.querySelector('#cloud-form');
+      if (form) form.addEventListener('submit', (event) => this.submitCloudSetup(event));
     } else if (this.screen === 'provider') {
       const provider = this.provider === 'apple' ? 'apple' : 'google';
       if (provider === 'google' && googleSignInReady()) {
@@ -497,6 +575,7 @@ export class MenuScene extends Phaser.Scene {
 
   renderAuth() {
     const signup = this.authTab === 'signup';
+    const cloudOn = cloud.cloudConfigured();
     return `
       <section class="menu-card narrow">
         <button class="link-back" data-action="back" data-to="home">${icon('chevron-left', '#e9e6ff', 18)} Back</button>
@@ -504,7 +583,15 @@ export class MenuScene extends Phaser.Scene {
           <div class="title-badge">${icon('shield', '#ffd166', 24)}</div>
           <div>
             <h2>${signup ? 'Create your fighter' : 'Welcome back'}</h2>
-            <p class="muted">${signup ? 'Claim a name, save your look and build a friends list.' : 'Sign in to your saved fighter.'}</p>
+            <p class="muted">${
+              cloudOn
+                ? signup
+                  ? 'One account for every device — your fighter, friends and record follow you.'
+                  : 'Sign in to your fighter from any device.'
+                : signup
+                  ? 'Claim a name, save your look and build a friends list.'
+                  : 'Sign in to your saved fighter.'
+            }</p>
           </div>
         </div>
         <div class="tabs" role="tablist">
@@ -528,7 +615,18 @@ export class MenuScene extends Phaser.Scene {
           <div class="form-error" id="form-error" role="alert">${esc(this.formError)}</div>
           <button class="btn btn-cyan btn-full" type="submit">${signup ? 'Create Account' : 'Sign In'}</button>
         </form>
-        <p class="fineprint">${icon('lock', '#9aa0ad', 13)} Accounts, friends and records are stored on this device. Passwords are salted and hashed.</p>
+        ${
+          cloudOn
+            ? `<div class="divider"><span>or continue with</span></div>
+               <div class="oauth-row">
+                 <button class="btn oauth google" data-action="cloud-oauth" data-provider="google" type="button"><span class="g-badge">G</span> Google</button>
+                 <button class="btn oauth apple" data-action="cloud-oauth" data-provider="apple" type="button">${icon('apple', '#ffffff', 18)} Apple</button>
+               </div>
+               <p class="fineprint">${icon('cloud', '#7df6ff', 13)} <span><b>Cross-device sync is on.</b> Sign in with the same account on any device to bring your fighter, friends and record along.</span></p>
+               <button class="link-btn" data-action="cloud-settings" type="button">Cloud sync settings</button>`
+            : `<p class="fineprint">${icon('lock', '#9aa0ad', 13)} <span>Accounts, friends and records are stored on this device. Passwords are salted and hashed.</span></p>
+               <button class="link-btn" data-action="cloud-setup" type="button">${icon('cloud', '#9fe8ff', 15)} Turn on cross-device sync</button>`
+        }
       </section>
     `;
   }
@@ -555,9 +653,17 @@ export class MenuScene extends Phaser.Scene {
       button.disabled = true;
       button.textContent = signup ? 'Forging account…' : 'Checking…';
     }
-    const result = signup
-      ? await accounts.signUp(username, password)
-      : await accounts.signIn(username, password);
+    const cloudOn = cloud.cloudConfigured();
+    let result;
+    if (cloudOn) {
+      result = signup
+        ? await accounts.cloudSignUp(username, password)
+        : await accounts.cloudSignIn(username, password);
+    } else {
+      result = signup
+        ? await accounts.signUp(username, password)
+        : await accounts.signIn(username, password);
+    }
     if (button) button.disabled = false;
     if (!result.ok) {
       this.formError = result.error;
@@ -571,6 +677,113 @@ export class MenuScene extends Phaser.Scene {
     sfx('win');
     this.go('home');
     this.showToast(signup ? `Account created. Welcome, ${result.profile.username}!` : `Welcome back, ${result.profile.username}!`);
+  }
+
+  // --- cloud sync (cross-device accounts) -----------------------------------
+
+  renderCloud() {
+    const cfg = cloud.cloudConfig();
+    const on = !!cfg;
+    const here = typeof location !== 'undefined' ? location.origin + location.pathname : '';
+    const callback = (cfg ? cfg.url : 'https://YOUR-PROJECT.supabase.co') + '/auth/v1/callback';
+    return `
+      <section class="menu-card narrow">
+        <button class="link-back" data-action="back" data-to="home">${icon('chevron-left', '#e9e6ff', 18)} Back</button>
+        <div class="card-title">
+          <div class="title-badge">${icon('cloud', '#9fe8ff', 24)}</div>
+          <div>
+            <h2>Cross-device sync</h2>
+            <p class="muted">${
+              on
+                ? 'Connected. Your fighter, friends and record follow you to any device you sign in on.'
+                : 'Turn on a free Supabase project once, then sign in anywhere with the same username and password.'
+            }</p>
+          </div>
+        </div>
+        <div class="stack">
+          <form id="cloud-form" class="form" novalidate>
+            <label>Supabase Project URL
+              <input name="url" type="url" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="https://abcdefgh.supabase.co" value="${esc(cfg ? cfg.url : '')}">
+            </label>
+            <label>Anon public key
+              <input name="key" type="text" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="eyJhbGciOi… or sb_publishable_…" value="${esc(cfg ? cfg.key : '')}">
+            </label>
+            <div class="form-error" id="cloud-error" role="alert">${esc(this.formError)}</div>
+            <button class="btn btn-cyan btn-full" type="submit">${on ? 'Save cloud settings' : 'Turn on cloud sync'}</button>
+          </form>
+          ${on ? `<button class="btn btn-ghost danger btn-full" data-action="cloud-clear" type="button">${icon('x', '#ff8fa3', 18)} Turn off cloud sync</button>` : ''}
+        </div>
+        <div class="divider"><span>one-time setup</span></div>
+        <ol class="cloud-steps">
+          <li>Create a free project at <b>supabase.com/dashboard</b>.</li>
+          <li>Open <b>Project Settings → API</b> and paste the <b>Project URL</b> and the <b>anon public</b> key into the boxes above.</li>
+          <li>In the <b>SQL Editor</b>, run this SQL to create your profiles table:</li>
+        </ol>
+        <pre class="sql-box">${esc(CLOUD_SQL)}</pre>
+        <button class="btn btn-ghost btn-full" data-action="cloud-copy-sql" type="button">${icon('copy', '#9fe8ff', 18)} Copy SQL</button>
+        <ol class="cloud-steps" start="4">
+          <li>In <b>Authentication → Sign In / Providers → Email</b>, turn <b>Confirm email</b> off and keep Email on.</li>
+          <li>For Google: open <b>Authentication → Providers → Google</b>, paste your Google OAuth client ID and secret, and add <b>${esc(callback)}</b> as an authorized redirect URI in Google Cloud Console.</li>
+          <li>For Apple: open <b>Authentication → Providers → Apple</b> and paste your Services ID, Team ID, Key ID and private key from Apple Developer.</li>
+          <li>In <b>Authentication → URL Configuration</b>, set the Site URL to <b>${esc(here)}</b> and add it under Redirect URLs.</li>
+        </ol>
+        <p class="fineprint">${icon('lock', '#9aa0ad', 13)} <span>Only the public anon key is used here; Supabase checks every password and each player can only read and write their own row. Without cloud sync the game keeps using accounts saved on this device.</span></p>
+      </section>
+    `;
+  }
+
+  submitCloudSetup(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const errorEl = form.querySelector('#cloud-error');
+    const url = form.elements.url ? form.elements.url.value : '';
+    const key = form.elements.key ? form.elements.key.value : '';
+    const result = cloud.saveCloudConfig(url, key);
+    if (!result.ok) {
+      this.formError = result.error;
+      if (errorEl) errorEl.textContent = result.error;
+      return;
+    }
+    this.formError = '';
+    haptic('parry');
+    sfx('win');
+    this.go('auth');
+    this.showToast('Cloud sync is on. Sign in or create an account on any device.');
+  }
+
+  copyCloudSql() {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard
+        .writeText(CLOUD_SQL)
+        .then(() => this.showToast('Setup SQL copied.'))
+        .catch(() => this.showToast('Select the SQL above and copy it.'));
+    } else {
+      this.showToast('Select the SQL above and copy it.');
+    }
+  }
+
+  startCloudOAuth(provider) {
+    const url = cloud.oauthUrl(provider === 'apple' ? 'apple' : 'google');
+    if (!url) {
+      this.showToast('Turn on cloud sync first.');
+      this.go('cloud');
+      return;
+    }
+    unlockAudio();
+    haptic('tap');
+    sfx('tap');
+    const label = provider === 'apple' ? 'Apple' : 'Google';
+    this.showToast(`Opening ${label} sign-in…`);
+    window.location.href = url;
+  }
+
+  clearCloud() {
+    cloud.clearCloudConfig();
+    haptic('tick');
+    sfx('tap');
+    this.formError = '';
+    this.go('auth');
+    this.showToast('Cloud sync turned off. Accounts stay on this device.');
   }
 
   renderProvider() {
@@ -739,13 +952,14 @@ export class MenuScene extends Phaser.Scene {
     if (!p.signedIn) return this.renderAuth();
     const armor = ARMORS[p.loadout.armor];
     const provider = p.provider === 'local' ? 'Username & password' : `${accounts.providerLabel(p.provider)} sign-in`;
+    const where = p.cloud ? 'synced across devices' : 'saved on this device';
     return `
       <section class="menu-card narrow">
         <button class="link-back" data-action="back" data-to="home">${icon('chevron-left', '#e9e6ff', 18)} Back</button>
         <div class="account-hero">
           <div class="avatar big" style="--av:${colorHex(armor.base)}">${esc(p.username.slice(0, 1).toUpperCase())}</div>
           <h2>${esc(p.username)}</h2>
-          <p class="muted">${esc(provider)} · saved on this device</p>
+          <p class="muted">${icon(p.cloud ? 'cloud' : 'lock', p.cloud ? '#7df6ff' : '#9aa0ad', 14)} ${esc(provider)} · ${where}</p>
         </div>
         <div class="stats-row">
           <div class="stat-card"><b>${p.stats.wins}</b><span>Victories</span></div>
@@ -755,6 +969,7 @@ export class MenuScene extends Phaser.Scene {
         <div class="stack">
           <button class="btn btn-ghost" data-action="customize">${icon('palette', '#ffd166', 18)} Customize Fighter</button>
           <button class="btn btn-ghost" data-action="friends">${icon('users', '#4ff2ff', 18)} Friends List</button>
+          <button class="btn btn-ghost" data-action="cloud-settings">${icon('cloud', '#7df6ff', 18)} Cloud Sync Settings</button>
           <button class="btn btn-ghost danger" data-action="sign-out">${icon('log-out', '#ff8fa3', 18)} Sign Out</button>
         </div>
       </section>
@@ -1566,6 +1781,20 @@ export class MenuScene extends Phaser.Scene {
         this.authTab = target.dataset.tab === 'signup' ? 'signup' : 'signin';
         this.formError = '';
         this.render();
+        break;
+      case 'cloud-setup':
+      case 'cloud-settings':
+        this.formError = '';
+        this.go('cloud');
+        break;
+      case 'cloud-oauth':
+        this.startCloudOAuth(target.dataset.provider);
+        break;
+      case 'cloud-copy-sql':
+        this.copyCloudSql();
+        break;
+      case 'cloud-clear':
+        this.clearCloud();
         break;
       case 'provider':
         this.provider = target.dataset.provider === 'apple' ? 'apple' : 'google';

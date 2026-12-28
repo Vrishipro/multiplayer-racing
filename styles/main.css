@@ -871,6 +871,67 @@ kbd {
   margin-top: 1px;
 }
 
+/* Cross-device cloud sync: text link under the sign-in form and the
+   one-time Supabase setup steps with the SQL block. */
+.link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 8px 2px;
+  background: none;
+  border: 0;
+  color: #7df6ff;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-align: left;
+  cursor: pointer;
+}
+
+.link-btn:active {
+  opacity: 0.7;
+}
+
+.cloud-steps {
+  margin: 0 0 10px;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: #c8c2e8;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.cloud-steps b {
+  color: #ffffff;
+  word-break: break-word;
+}
+
+.sql-box {
+  margin: 0 0 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(5, 3, 15, 0.72);
+  border: 1px solid rgba(170, 150, 255, 0.25);
+  color: #cfe9ff;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 0.68rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 240px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.sql-box + .btn {
+  margin-bottom: 12px;
+}
+
 .provider-head {
   display: flex;
   flex-direction: column;
