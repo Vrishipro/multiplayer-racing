@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20261231j';
-import { bus } from '../bus.js?v=20261231j';
+import { session } from '../session.js?v=20261231k';
+import { bus } from '../bus.js?v=20261231k';
 import {
   prepareOnline,
   startBrowsing,
@@ -11,11 +11,12 @@ import {
   hostRoom,
   joinRoom,
   closeNet,
+  send,
   sendTo,
   broadcast,
   setMembers
-} from '../net.js?v=20261231j';
-import { iconDataURI } from '../icons.js?v=20261231j';
+} from '../net.js?v=20261231k';
+import { iconDataURI } from '../icons.js?v=20261231k';
 import {
   ARMORS,
   TRIMS,
@@ -24,21 +25,22 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20261231j';
-import { drawKnightPreview } from '../engine3d.js?v=20261231j';
-import * as accounts from '../accounts.js?v=20261231j';
-import { haptic } from '../haptics.js?v=20261231j';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231j';
+} from '../art.js?v=20261231k';
+import { drawKnightPreview } from '../engine3d.js?v=20261231k';
+import * as accounts from '../accounts.js?v=20261231k';
+import { haptic } from '../haptics.js?v=20261231k';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231k';
 import {
   mountGoogleButton,
   onGoogleCredential,
   signInWithApple,
   googleSignInReady,
   appleSignInReady
-} from '../oauth.js?v=20261231j';
-import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231j';
-import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231j';
-import * as cloud from '../cloud.js?v=20261231j';
+} from '../oauth.js?v=20261231k';
+import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231k';
+import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231k';
+import * as cloud from '../cloud.js?v=20261231k';
+import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20261231k';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
@@ -190,7 +192,8 @@ export class MenuScene extends Phaser.Scene {
       ['netConnClosed', (info) => this.onNetConnClosed(info)],
       ['netError', (data) => this.onNetError(data)],
       ['netClosed', () => this.onNetClosed()],
-      ['rooms', (list) => this.onRooms(list)]
+      ['rooms', (list) => this.onRooms(list)],
+      ['chatLine', (line) => this.onChatLine(line)]
     ];
     for (const [event, fn] of this.netHandlers) bus.on(event, fn);
 
@@ -417,6 +420,10 @@ export class MenuScene extends Phaser.Scene {
     } else if (this.screen === 'online' && this.netPhase === 'idle') {
       const form = this.root.querySelector('#join-form');
       if (form) form.addEventListener('submit', (event) => this.submitJoin(event));
+    } else if (this.screen === 'online' && this.netPhase === 'lobby') {
+      const chatForm = this.root.querySelector('#chat-form');
+      if (chatForm) chatForm.addEventListener('submit', (event) => this.submitChat(event));
+      this.refreshChatBox();
     } else if (this.screen === 'customize') {
       const canvas = this.root.querySelector('#fighter-preview');
       if (canvas) drawKnightPreview(canvas, this.draftLoadout);
@@ -1133,6 +1140,7 @@ export class MenuScene extends Phaser.Scene {
     this.netMessage = '';
     this.publicRooms = [];
     this.screen = 'online';
+    clearChat();
     prepareOnline();
     startBrowsing();
     this.render();
@@ -1148,6 +1156,7 @@ export class MenuScene extends Phaser.Scene {
     this.netError = '';
     this.netMessage = '';
     this.publicRooms = [];
+    clearChat();
   }
 
   renderOnline() {
@@ -1300,6 +1309,14 @@ export class MenuScene extends Phaser.Scene {
             : `Waiting for ${esc(room.hostName)} to start the battle…`
         }</div>
         <ul class="friend-list">${rows}</ul>
+        <div class="lobby-chat">
+          <div class="chat-head">${icon('message-circle', '#9fe8ff', 15)} <span>Room chat</span></div>
+          <div class="chat-log" id="chat-log">${this.renderChatLines()}</div>
+          <form id="chat-form" class="chat-form" novalidate>
+            <input name="text" type="text" maxlength="140" autocomplete="off" placeholder="Message the room…">
+            <button class="btn btn-cyan" type="submit">${icon('send', '#06121f', 16)} Send</button>
+          </form>
+        </div>
         <div class="view-select">
           <span class="view-label">${icon('swords', '#ffd166', 15)} Sword</span>
           <button class="view-btn ${room.sword === 'grid' ? '' : 'active'}" data-action="room-sword" data-sword="free" ${isHost ? '' : 'disabled'}>Free Sword</button>
@@ -1496,6 +1513,12 @@ export class MenuScene extends Phaser.Scene {
         if (this.screen === 'online') this.render();
         return;
       }
+      if (message.t === 'chat') {
+        const player = fromId ? this.hostRoom.players.find((p) => p.id === fromId) : null;
+        const line = pushChat(player ? player.username : 'Rival', message.text);
+        if (line) broadcast({ t: 'chat', name: line.name, text: line.text });
+        return;
+      }
       if (message.t === 'leave') {
         if (fromId) this.onNetConnClosed({ id: fromId });
         return;
@@ -1519,6 +1542,10 @@ export class MenuScene extends Phaser.Scene {
       if (message.t === 'room' && message.room) {
         this.room = message.room;
         if (this.screen === 'online') this.render();
+        return;
+      }
+      if (message.t === 'chat') {
+        pushChat(message.name || 'Rival', message.text || '');
         return;
       }
       if (message.t === 'reject') {
@@ -1588,6 +1615,58 @@ export class MenuScene extends Phaser.Scene {
     if (this.screen !== 'online' || this.netPhase !== 'idle') return;
     const el = this.root.querySelector('#public-rooms');
     if (el) el.innerHTML = this.renderRoomList();
+  }
+
+  // --- room chat ------------------------------------------------------------
+
+  renderChatLines() {
+    if (!chatLog.length) {
+      return `<div class="chat-empty">No messages yet — say hi to the room.</div>`;
+    }
+    return chatLog
+      .map((line) => `<div class="chat-line"><b>${esc(line.name)}</b> ${esc(line.text)}</div>`)
+      .join('');
+  }
+
+  refreshChatBox() {
+    if (!this.root) return;
+    const log = this.root.querySelector('#chat-log');
+    if (!log) return;
+    log.innerHTML = this.renderChatLines();
+    log.scrollTop = log.scrollHeight;
+  }
+
+  onChatLine() {
+    if (!this.root || this.root.style.display === 'none') return;
+    if (this.screen === 'online' && this.netPhase === 'lobby') this.refreshChatBox();
+  }
+
+  submitChat(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const input = form.elements.text;
+    const text = cleanChatText(input ? input.value : '');
+    if (!text) return;
+    this.sendChat(text);
+    if (input) {
+      input.value = '';
+      input.focus();
+    }
+  }
+
+  /// Hosts show their line and broadcast it; clients send it up to the host,
+  /// who broadcasts it back to everyone (the sender included) so no line ever
+  /// shows twice.
+  sendChat(text) {
+    const clean = cleanChatText(text);
+    if (!clean) return;
+    const me = this.profile.username;
+    if (this.hostRoom) {
+      pushChat(me, clean);
+      broadcast({ t: 'chat', name: me, text: clean });
+    } else if (this.netPhase === 'lobby') {
+      send({ t: 'chat', text: clean });
+    }
   }
 
   assignTeam(id, team) {
@@ -1661,7 +1740,42 @@ export class MenuScene extends Phaser.Scene {
     haptic('guard');
     sfx('swing');
     if (this.root) this.root.style.display = 'none';
-    this.scene.start('Fight');
+    // The menu keeps running underneath the duel so the room stays answerable
+    // while the blades are out: the host can take everyone back to the lobby
+    // and chat keeps working without dropping a single connection.
+    this.scene.launch('Fight');
+    this.starting = false;
+  }
+
+  /// Brings the room lobby back on screen when the host returns the room to
+  /// the lobby (or a client is sent back), keeping every connection alive.
+  resumeLobby() {
+    if (this.root) this.root.style.display = '';
+    this.screen = 'online';
+    this.netPhase = 'lobby';
+    this.starting = false;
+    this.keepNet = true;
+    this.netError = '';
+    this.render();
+  }
+
+  /// Called when a player leaves an online duel for the main menu: the menu
+  /// was running underneath, so it just shows home again with a clean room.
+  resetToHome() {
+    this.netPhase = 'idle';
+    this.room = null;
+    this.hostRoom = null;
+    this.roomCode = '';
+    this.joinCode = '';
+    this.netError = '';
+    this.netMessage = '';
+    this.publicRooms = [];
+    this.starting = false;
+    this.keepNet = false;
+    clearChat();
+    if (this.root) this.root.style.display = '';
+    this.screen = 'home';
+    this.go('home');
   }
 
   startAI() {

@@ -3,11 +3,11 @@
 // rival's body and ringing off the rival's blade when the two swords meet, in
 // a close over-the-shoulder duel camera with an optional first-person view.
 
-import { session, localIndex } from '../session.js?v=20261231j';
-import { bus } from '../bus.js?v=20261231j';
-import { send, broadcast, closeNet } from '../net.js?v=20261231j';
-import { haptic } from '../haptics.js?v=20261231j';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231j';
+import { session, localIndex } from '../session.js?v=20261231k';
+import { bus } from '../bus.js?v=20261231k';
+import { send, broadcast, closeNet } from '../net.js?v=20261231k';
+import { haptic } from '../haptics.js?v=20261231k';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231k';
 import {
   DuelSim,
   DuelAI,
@@ -27,11 +27,13 @@ import {
   FURY_DAMAGE,
   PARRY_CD,
   mirrorQ
-} from '../duel.js?v=20261231j';
-import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20261231j';
-import { recordResult, getCurrentProfile } from '../accounts.js?v=20261231j';
-import { unlockOmega, unlockBlitz } from '../omega.js?v=20261231j';
-import { START_X, lineBlocked } from '../arena.js?v=20261231j';
+} from '../duel.js?v=20261231k';
+import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20261231k';
+import { recordResult, getCurrentProfile } from '../accounts.js?v=20261231k';
+import { unlockOmega, unlockBlitz } from '../omega.js?v=20261231k';
+import { iconDataURI } from '../icons.js?v=20261231k';
+import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20261231k';
+import { START_X, lineBlocked } from '../arena.js?v=20261231k';
 import {
   FLOOR_Y,
   STANCE_POSES,
@@ -42,7 +44,7 @@ import {
   projectPoint,
   renderWorld,
   paletteFor
-} from '../engine3d.js?v=20261231j';
+} from '../engine3d.js?v=20261231k';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 const FONT = "'Trebuchet MS', 'Avenir Next', system-ui, sans-serif";
@@ -539,8 +541,9 @@ export class FightScene extends Phaser.Scene {
 
     this.buildTouchControls();
     this.buildOverlays();
+    if (this.online) this.buildFightChat();
     if (this.tutorial) {
-      this.pauseButtons[1].setLabel('Quit Tutorial');
+      this.pauseButtons[2].setLabel('Quit Tutorial');
       this.pauseSub.setText('Tutorial paused. Resume when you are ready.');
     }
     this.bindInput();
@@ -548,7 +551,8 @@ export class FightScene extends Phaser.Scene {
     this.busHandlers = [
       ['netData', (message, fromId) => this.onNetMessage(message, fromId)],
       ['netClosed', () => this.onOpponentLost()],
-      ['netConnClosed', (info) => this.onConnClosed(info)]
+      ['netConnClosed', (info) => this.onConnClosed(info)],
+      ['chatLine', () => this.onChatLine()]
     ];
     for (const [event, fn] of this.busHandlers) bus.on(event, fn);
 
@@ -573,6 +577,7 @@ export class FightScene extends Phaser.Scene {
       if (this.canvasMouseDown) this.game.canvas.removeEventListener('mousedown', this.canvasMouseDown);
       if (this.windowMouseUp) window.removeEventListener('mouseup', this.windowMouseUp);
       if (this.canvasContext) this.game.canvas.removeEventListener('contextmenu', this.canvasContext);
+      this.destroyFightChat();
     });
 
     this.input.on('pointerdown', () => unlockAudio());
@@ -722,6 +727,7 @@ export class FightScene extends Phaser.Scene {
 
     this.layoutTouchControls();
     this.layoutOverlays();
+    this.placeFightChat();
   }
 
   // --- visual rigs ----------------------------------------------------------
@@ -848,6 +854,8 @@ export class FightScene extends Phaser.Scene {
     this.keyWrappers = [];
     for (const [event, fn] of this.keyHandlers) {
       const handler = (keyEvent) => {
+        // Typing in the room chat must reach the input untouched.
+        if (this.isTypingInChat()) return;
         if (keyEvent && keyEvent.preventDefault) keyEvent.preventDefault();
         unlockAudio();
         fn();
@@ -958,7 +966,7 @@ export class FightScene extends Phaser.Scene {
     let forward = 0;
     let strafe = 0;
     const keys = this.moveKeys;
-    if (keys) {
+    if (keys && !this.isTypingInChat()) {
       if (keys.W && keys.W.isDown) forward += 1;
       if (keys.S && keys.S.isDown) forward -= 1;
       if (keys.D && keys.D.isDown) strafe += 1;
@@ -1075,6 +1083,7 @@ export class FightScene extends Phaser.Scene {
   }
 
   onEscapeKey() {
+    if (Date.now() - (this.chatClosedAt || 0) < 220) return;
     if (this.matchOverShown) {
       this.leaveToMenu();
       return;
@@ -1371,6 +1380,180 @@ export class FightScene extends Phaser.Scene {
     this.touch.icons.jump.setAlpha(jumpReady || airborne ? 1 : 0.42).clearTint();
   }
 
+  // --- room chat (online) ---------------------------------------------------
+
+  buildFightChat() {
+    if (this.chatRoot) return;
+    const host = document.getElementById('ui-root') || document.body;
+    const root = document.createElement('div');
+    root.className = 'fight-chat';
+
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'fight-chat-toggle';
+    toggle.setAttribute('aria-label', 'Room chat');
+    toggle.setAttribute('aria-expanded', 'false');
+    const uri = iconDataURI('message-circle', '#9fe8ff');
+    toggle.innerHTML = `${uri ? `<img class="ic" width="16" height="16" alt="" src="${uri}">` : ''}<span>Chat</span>`;
+
+    const panel = document.createElement('div');
+    panel.className = 'fight-chat-panel';
+    panel.hidden = true;
+
+    const log = document.createElement('div');
+    log.className = 'fight-chat-log';
+
+    const form = document.createElement('form');
+    form.className = 'fight-chat-form';
+    form.noValidate = true;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.maxLength = 140;
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.placeholder = 'Message the room…';
+    const sendBtn = document.createElement('button');
+    sendBtn.type = 'submit';
+    sendBtn.className = 'fight-chat-send';
+    sendBtn.textContent = 'Send';
+    form.appendChild(input);
+    form.appendChild(sendBtn);
+
+    panel.appendChild(log);
+    panel.appendChild(form);
+    root.appendChild(toggle);
+    root.appendChild(panel);
+    host.appendChild(root);
+
+    this.chatRoot = root;
+    this.chatToggle = toggle;
+    this.chatPanel = panel;
+    this.chatLogEl = log;
+    this.chatInput = input;
+    this.chatOpen = false;
+    this.chatTyping = false;
+
+    toggle.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.toggleFightChat();
+    });
+    form.addEventListener('submit', (event) => this.submitFightChat(event));
+    input.addEventListener('focus', () => this.setChatTyping(true));
+    input.addEventListener('blur', () => this.setChatTyping(false));
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        // Closing the chat with Escape must not also open the pause menu.
+        this.chatClosedAt = Date.now();
+        this.toggleFightChat(false);
+      }
+    });
+    this.placeFightChat();
+  }
+
+  destroyFightChat() {
+    if (this.chatRoot && this.chatRoot.parentNode) this.chatRoot.parentNode.removeChild(this.chatRoot);
+    this.chatRoot = null;
+    this.chatToggle = null;
+    this.chatPanel = null;
+    this.chatLogEl = null;
+    this.chatInput = null;
+    this.chatOpen = false;
+    this.chatTyping = false;
+  }
+
+  placeFightChat() {
+    if (!this.chatRoot || !this.layoutInfo) return;
+    const L = this.layoutInfo;
+    this.chatRoot.style.top = `${Math.min(L.H - 74, Math.max(8, L.hudH + 6))}px`;
+    this.chatRoot.style.left = `${Math.max(8, Math.min(16, L.W * 0.03))}px`;
+  }
+
+  isTypingInChat() {
+    return !!(this.chatTyping || (this.chatInput && document.activeElement === this.chatInput));
+  }
+
+  /// While the chat box has focus the duel's keys must not fight the keyboard:
+  /// release the Phaser key captures and restore them afterwards.
+  setChatTyping(on) {
+    this.chatTyping = on;
+    try {
+      if (on) {
+        this.input.keyboard.clearCaptures();
+      } else if (this.captureKeys) {
+        this.input.keyboard.addCapture(this.captureKeys.join(','));
+      }
+    } catch (error) {
+      // Typing and play still work without the capture tweaks.
+    }
+  }
+
+  toggleFightChat(force) {
+    if (!this.chatRoot) return;
+    const open = force === undefined ? !this.chatOpen : !!force;
+    this.chatOpen = open;
+    this.chatPanel.hidden = !open;
+    this.chatToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    this.chatToggle.classList.toggle('open', open);
+    if (open) {
+      this.chatToggle.classList.remove('unread');
+      this.renderFightChatLog();
+      try {
+        this.chatInput.focus();
+      } catch (error) {
+        // Focus is a nicety; the box still works by tapping it.
+      }
+    } else if (this.chatInput && document.activeElement === this.chatInput) {
+      this.chatInput.blur();
+    }
+  }
+
+  renderFightChatLog() {
+    const log = this.chatLogEl;
+    if (!log) return;
+    log.innerHTML = '';
+    if (!chatLog.length) {
+      const empty = document.createElement('div');
+      empty.className = 'fight-chat-empty';
+      empty.textContent = 'No messages yet';
+      log.appendChild(empty);
+      return;
+    }
+    for (const line of chatLog) {
+      const row = document.createElement('div');
+      row.className = 'fight-chat-line';
+      const nameEl = document.createElement('b');
+      nameEl.textContent = line.name;
+      row.appendChild(nameEl);
+      row.appendChild(document.createTextNode(` ${line.text}`));
+      log.appendChild(row);
+    }
+    log.scrollTop = log.scrollHeight;
+  }
+
+  onChatLine() {
+    if (!this.chatRoot) return;
+    if (this.chatOpen) this.renderFightChatLog();
+    else this.chatToggle.classList.add('unread');
+  }
+
+  submitFightChat(event) {
+    event.preventDefault();
+    const text = cleanChatText(this.chatInput ? this.chatInput.value : '');
+    if (!text) return;
+    const me = (this.players[this.local] && this.players[this.local].username) || 'Fighter';
+    if (this.isHost) {
+      pushChat(me, text);
+      broadcast({ t: 'chat', name: me, text });
+    } else if (this.isClient) {
+      // The host relays it back to everyone, the sender included.
+      send({ t: 'chat', text });
+    }
+    this.chatInput.value = '';
+  }
+
   // --- HUD ------------------------------------------------------------------
 
   drawHud(time) {
@@ -1646,24 +1829,32 @@ export class FightScene extends Phaser.Scene {
       .setDepth(71)
       .setVisible(false);
 
-    this.pauseButtons = [
-      this.makeOverlayButton({
-        label: 'Resume',
-        iconName: 'play',
-        bg: 0x39d4f0,
-        fg: 0x04131f,
-        onClick: () => this.requestPause(),
-        depth: 72
-      }),
-      this.makeOverlayButton({
-        label: 'Quit Duel',
-        iconName: 'house',
-        bg: 0x2b2148,
-        fg: 0xffffff,
-        onClick: () => this.leaveToMenu(),
-        depth: 72
-      })
-    ];
+    const pauseResumeBtn = this.makeOverlayButton({
+      label: 'Resume',
+      iconName: 'play',
+      bg: 0x39d4f0,
+      fg: 0x04131f,
+      onClick: () => this.requestPause(),
+      depth: 72
+    });
+    this.pauseLobbyBtn = this.makeOverlayButton({
+      label: 'Back to Lobby',
+      iconName: 'users',
+      bg: 0x8a5cff,
+      fg: 0x150b33,
+      onClick: () => this.backToLobby(),
+      depth: 72
+    });
+    this.pauseLobbyBtn.hostOnly = true;
+    const pauseQuitBtn = this.makeOverlayButton({
+      label: 'Quit Duel',
+      iconName: 'house',
+      bg: 0x2b2148,
+      fg: 0xffffff,
+      onClick: () => this.leaveToMenu(),
+      depth: 72
+    });
+    this.pauseButtons = [pauseResumeBtn, this.pauseLobbyBtn, pauseQuitBtn];
 
     this.endDim = this.add.rectangle(0, 0, 10, 10, 0x05020d, 0.8).setOrigin(0, 0).setDepth(60).setVisible(false);
     this.endTitle = this.add
@@ -1707,26 +1898,32 @@ export class FightScene extends Phaser.Scene {
       .setDepth(61)
       .setVisible(false);
 
-    this.endButtons = [
-      this.makeOverlayButton({
-        label: 'Rematch',
-        iconName: 'rotate-ccw',
-        bg: 0x39d4f0,
-        fg: 0x04131f,
-        onClick: () => this.requestRematch(),
-        depth: 62
-      }),
-      this.makeOverlayButton({
-        label: 'Main Menu',
-        iconName: 'house',
-        bg: 0x2b2148,
-        fg: 0xffffff,
-        onClick: () => this.leaveToMenu(),
-        depth: 62
-      })
-    ];
-    this.endRematchBtn = this.endButtons[0];
-    this.endMenuBtn = this.endButtons[1];
+    this.endRematchBtn = this.makeOverlayButton({
+      label: 'Rematch',
+      iconName: 'rotate-ccw',
+      bg: 0x39d4f0,
+      fg: 0x04131f,
+      onClick: () => this.requestRematch(),
+      depth: 62
+    });
+    this.endLobbyBtn = this.makeOverlayButton({
+      label: 'Back to Lobby',
+      iconName: 'users',
+      bg: 0x8a5cff,
+      fg: 0x150b33,
+      onClick: () => this.backToLobby(),
+      depth: 62
+    });
+    this.endLobbyBtn.hostOnly = true;
+    this.endMenuBtn = this.makeOverlayButton({
+      label: 'Main Menu',
+      iconName: 'house',
+      bg: 0x2b2148,
+      fg: 0xffffff,
+      onClick: () => this.leaveToMenu(),
+      depth: 62
+    });
+    this.endButtons = [this.endRematchBtn, this.endLobbyBtn, this.endMenuBtn];
   }
 
   makeOverlayButton({ label, iconName, bg, fg, onClick, depth }) {
@@ -1757,6 +1954,7 @@ export class FightScene extends Phaser.Scene {
       container,
       text,
       enabled: true,
+      baseScale: 1,
       setLabel: (value) => {
         text.setText(value);
       },
@@ -1773,11 +1971,11 @@ export class FightScene extends Phaser.Scene {
     };
 
     container.on('pointerdown', () => {
-      if (btn.enabled) container.setScale(0.96);
+      if (btn.enabled) container.setScale(btn.baseScale * 0.96);
     });
-    container.on('pointerout', () => container.setScale(1));
+    container.on('pointerout', () => container.setScale(btn.baseScale));
     container.on('pointerup', () => {
-      container.setScale(1);
+      container.setScale(btn.baseScale);
       if (btn.enabled) {
         unlockAudio();
         onClick();
@@ -1786,18 +1984,41 @@ export class FightScene extends Phaser.Scene {
     return btn;
   }
 
-  placeButtonRow(buttons, centerY, W, stackedY) {
+  /// Lays out whichever overlay buttons are visible: side by side when the
+  /// screen is wide enough for the row, otherwise stacked in one column.
+  placeOverlayRow(buttons, centerY, stackedY) {
+    const L = this.layoutInfo;
+    if (!L) return;
+    const W = L.W;
+    const list = buttons.filter((b) => b && b.container && b.container.visible);
+    const n = list.length;
+    if (!n) return;
     const btnW = 204;
     const btnH = 54;
     const gap = 14;
-    if (W >= 470) {
+    const rowW = n * btnW + (n - 1) * gap;
+    if (n > 1 && W >= rowW + 16) {
       const cy = centerY - btnH / 2;
-      buttons[0].container.setPosition(W / 2 - btnW - gap / 2, cy);
-      if (buttons[1]) buttons[1].container.setPosition(W / 2 + gap / 2, cy);
-    } else {
-      buttons[0].container.setPosition(W / 2 - btnW / 2, stackedY - btnH / 2);
-      if (buttons[1]) buttons[1].container.setPosition(W / 2 - btnW / 2, stackedY + btnH + 10 - btnH / 2);
+      list.forEach((b, i) => {
+        b.baseScale = 1;
+        b.container.setScale(1);
+        b.container.setPosition(W / 2 - rowW / 2 + i * (btnW + gap), cy);
+      });
+      return;
     }
+    const gapY = 10;
+    const scale = n >= 3 && L.H < 600 ? 0.86 : 1;
+    const h = btnH * scale;
+    const total = n * h + (n - 1) * gapY;
+    let top = stackedY - h / 2;
+    const limit = L.H - 12 - total;
+    if (top > limit) top = limit;
+    if (top < 6) top = 6;
+    list.forEach((b, i) => {
+      b.baseScale = scale;
+      b.container.setScale(scale);
+      b.container.setPosition(W / 2 - btnW / 2, top + i * (h + gapY));
+    });
   }
 
   layoutOverlays() {
@@ -1809,7 +2030,7 @@ export class FightScene extends Phaser.Scene {
     this.pauseTitle.setPosition(W / 2, H / 2 - 72);
     this.pauseSub.setPosition(W / 2, H / 2 - 22);
     this.pauseSub.setFontSize(`${Math.round(Math.max(13, Math.min(16, W * 0.038)))}px`);
-    this.placeButtonRow(this.pauseButtons, H / 2 + 42, W, H / 2 + 20);
+    this.placeOverlayRow(this.pauseButtons, H / 2 + 42, H / 2 + 20);
 
     this.endDim.setSize(W, H);
     const tutorialEnd = this.tutorial && this.tutorialComplete;
@@ -1823,7 +2044,7 @@ export class FightScene extends Phaser.Scene {
     this.endRecord.setPosition(W / 2, H * 0.5 + 24);
     this.endRecord.setFontSize(`${Math.round(Math.max(12, Math.min(14, W * 0.032)))}px`);
     const endButtonsY = H * 0.5 + Math.min(96, H * 0.15);
-    this.placeButtonRow(this.endButtons, endButtonsY, W, endButtonsY - 4);
+    this.placeOverlayRow(this.endButtons, endButtonsY, endButtonsY - 4);
   }
 
   updatePauseOverlay() {
@@ -1836,12 +2057,17 @@ export class FightScene extends Phaser.Scene {
     this.pauseTitle.setVisible(show);
     this.pauseSub.setVisible(show);
     for (const btn of this.pauseButtons) {
-      if (show) {
+      const allowed = !btn.hostOnly || (this.online && this.isHost);
+      if (show && allowed) {
         btn.setVisible(true);
         btn.setEnabled(true);
       } else {
         btn.setVisible(false);
       }
+    }
+    if (show && this.layoutInfo) {
+      const H = this.layoutInfo.H;
+      this.placeOverlayRow(this.pauseButtons, H / 2 + 42, H / 2 + 20);
     }
     if (show && this.endDim.visible) this.hideEndOverlay();
   }
@@ -1856,6 +2082,10 @@ export class FightScene extends Phaser.Scene {
 
   refreshEndButtons() {
     if (!this.matchOverShown) return;
+    // Only the host of an online room can take everyone back to the lobby.
+    const showLobby = this.online && this.isHost;
+    this.endLobbyBtn.setVisible(showLobby);
+    if (showLobby) this.endLobbyBtn.setEnabled(true);
     if (this.tutorial && this.tutorialComplete) {
       this.endRematchBtn.setVisible(true);
       this.endRematchBtn.setLabel('Duel Computer');
@@ -1863,31 +2093,34 @@ export class FightScene extends Phaser.Scene {
       this.endMenuBtn.setVisible(true);
       this.endMenuBtn.setLabel('Main Menu');
       this.endMenuBtn.setEnabled(true);
-      return;
-    }
-    if (this.disconnected) {
+    } else if (this.disconnected) {
       this.endRematchBtn.setVisible(false);
       this.endMenuBtn.setVisible(true);
       this.endMenuBtn.setLabel('Main Menu');
       this.endMenuBtn.setEnabled(true);
-      return;
-    }
-    this.endRematchBtn.setVisible(true);
-    this.endMenuBtn.setVisible(true);
-    if (this.isClient) {
-      if (this.rematchWaiting) {
-        this.endRematchBtn.setLabel('Waiting…');
-        this.endRematchBtn.setEnabled(false);
+    } else {
+      this.endRematchBtn.setVisible(true);
+      this.endMenuBtn.setVisible(true);
+      if (this.isClient) {
+        if (this.rematchWaiting) {
+          this.endRematchBtn.setLabel('Waiting…');
+          this.endRematchBtn.setEnabled(false);
+        } else {
+          this.endRematchBtn.setLabel('Rematch');
+          this.endRematchBtn.setEnabled(true);
+        }
       } else {
         this.endRematchBtn.setLabel('Rematch');
         this.endRematchBtn.setEnabled(true);
       }
-    } else {
-      this.endRematchBtn.setLabel('Rematch');
-      this.endRematchBtn.setEnabled(true);
+      this.endMenuBtn.setLabel('Main Menu');
+      this.endMenuBtn.setEnabled(true);
     }
-    this.endMenuBtn.setLabel('Main Menu');
-    this.endMenuBtn.setEnabled(true);
+    const L = this.layoutInfo;
+    if (L) {
+      const y = L.H * 0.5 + Math.min(96, L.H * 0.15);
+      this.placeOverlayRow(this.endButtons, y, y - 4);
+    }
   }
 
   showEndOverlay(won) {
@@ -2037,6 +2270,10 @@ export class FightScene extends Phaser.Scene {
     if (this.isClient) {
       if (message.t === 's') {
         this.applySnapshot(message);
+        return;
+      }
+      if (message.t === 'lobby') {
+        this.returnToLobby();
         return;
       }
       if (message.t === 'restart') {
@@ -2836,7 +3073,7 @@ export class FightScene extends Phaser.Scene {
     // Arrow keys steer the blade for keyboard players in the freehand duel;
     // in the grid duel they pick the lane.
     const ks = this.cursorKeys;
-    if (ks && !this.gridMode && this.canLocalAct()) {
+    if (ks && !this.gridMode && this.canLocalAct() && !this.isTypingInChat()) {
       const cs = 1000 * dt;
       let mx = 0;
       let my = 0;
@@ -3196,7 +3433,7 @@ export class FightScene extends Phaser.Scene {
       team: this.profiles[1].team === 1 ? 1 : 0
     };
     this.nameTexts[1].setText('Computer');
-    this.pauseButtons[1].setLabel('Quit Duel');
+    this.pauseButtons[2].setLabel('Quit Duel');
     this.pauseSub.setText('Catch your breath. Your rival waits.');
     this.resetMatch();
     this.sim.paused = false;
@@ -3422,9 +3659,43 @@ export class FightScene extends Phaser.Scene {
       } catch (error) {
         // The channel may already be closing.
       }
+      // Leaving the room for good: close the net and go back to the menu,
+      // which has been running underneath the duel all along.
       closeNet();
+      const menu = this.scene.get('Menu');
+      this.scene.stop();
+      if (menu && menu.resetToHome) menu.resetToHome();
+      return;
     }
     this.scene.start('Menu');
+  }
+
+  /// Host: ends the battle without closing the room and takes everyone back
+  /// to the lobby, so more fighters can join before the next battle.
+  backToLobby() {
+    if (!this.online || !this.isHost || this.leaving) return;
+    const menu = this.scene.get('Menu');
+    if (menu && menu.hostRoom) {
+      menu.hostRoom.status = 'lobby';
+      menu.netPhase = 'lobby';
+      menu.room = menu.hostRoom;
+    }
+    broadcast({ t: 'lobby' });
+    if (menu && menu.broadcastRoom) menu.broadcastRoom();
+    this.leaving = true;
+    this.applyTimeScale(1);
+    this.scene.stop();
+    if (menu && menu.resumeLobby) menu.resumeLobby();
+  }
+
+  /// Client: the host has sent the room back to the lobby.
+  returnToLobby() {
+    if (this.leaving) return;
+    this.leaving = true;
+    this.applyTimeScale(1);
+    const menu = this.scene.get('Menu');
+    this.scene.stop();
+    if (menu && menu.resumeLobby) menu.resumeLobby();
   }
 
   // --- combat events and effects --------------------------------------------

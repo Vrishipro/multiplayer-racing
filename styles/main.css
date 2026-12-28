@@ -697,7 +697,8 @@ kbd {
 }
 
 .form input,
-.inline-form input {
+.inline-form input,
+.chat-form input {
   width: 100%;
   min-height: 48px;
   border-radius: 12px;
@@ -717,13 +718,15 @@ kbd {
 }
 
 .form input::placeholder,
-.inline-form input::placeholder {
+.inline-form input::placeholder,
+.chat-form input::placeholder {
   color: rgba(200, 195, 230, 0.42);
   font-weight: 600;
 }
 
 .form input:focus,
-.inline-form input:focus {
+.inline-form input:focus,
+.chat-form input:focus {
   border-color: rgba(79, 242, 255, 0.75);
   box-shadow: 0 0 0 3px rgba(79, 242, 255, 0.16);
 }
@@ -1715,4 +1718,201 @@ button:focus-visible {
   .toast {
     transition: none;
   }
+}
+
+/* -------------------------------------------------------------------- chat */
+
+.lobby-chat {
+  margin: 12px 0 4px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(5, 3, 15, 0.55);
+  border: 1px solid rgba(150, 125, 240, 0.26);
+}
+
+.chat-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #9fe8ff;
+  margin-bottom: 6px;
+}
+
+.chat-log {
+  height: 108px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 4px 2px;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: #e6e1ff;
+  font-weight: 600;
+  -webkit-user-select: text;
+  user-select: text;
+  touch-action: pan-y;
+}
+
+.chat-line {
+  word-break: break-word;
+}
+
+.chat-line b {
+  color: #ffd166;
+  margin-right: 4px;
+}
+
+.chat-empty {
+  color: #8f88b3;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.chat-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.chat-form input {
+  flex: 1;
+  min-width: 0;
+}
+
+.chat-form .btn {
+  flex: none;
+  padding: 10px 12px;
+  min-height: 0;
+}
+
+/* In-duel chat: a small button over the arena that opens a compact panel. */
+.fight-chat {
+  position: absolute;
+  z-index: 12;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  font-family: 'Trebuchet MS', 'Avenir Next', system-ui, sans-serif;
+}
+
+.fight-chat-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px 6px 9px;
+  border-radius: 999px;
+  background: rgba(7, 5, 20, 0.78);
+  border: 1.5px solid rgba(159, 232, 255, 0.5);
+  color: #e8f7ff;
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.fight-chat-toggle.open {
+  background: rgba(20, 14, 48, 0.92);
+  border-color: #9fe8ff;
+}
+
+.fight-chat-toggle.unread::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ffd166;
+  box-shadow: 0 0 8px #ffd166;
+}
+
+.fight-chat-panel {
+  width: min(272px, 72vw);
+  padding: 8px;
+  border-radius: 14px;
+  background: rgba(7, 5, 20, 0.9);
+  border: 1.5px solid rgba(150, 125, 240, 0.4);
+}
+
+.fight-chat-panel[hidden] {
+  display: none;
+}
+
+.fight-chat-log {
+  max-height: 128px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px;
+  font-size: 0.76rem;
+  line-height: 1.35;
+  color: #e6e1ff;
+  font-weight: 600;
+  -webkit-user-select: text;
+  user-select: text;
+  touch-action: pan-y;
+}
+
+.fight-chat-line {
+  word-break: break-word;
+}
+
+.fight-chat-line b {
+  color: #ffd166;
+  margin-right: 4px;
+}
+
+.fight-chat-empty {
+  color: #8f88b3;
+}
+
+.fight-chat-form {
+  display: flex;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.fight-chat-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(150, 125, 240, 0.4);
+  background: rgba(4, 2, 14, 0.85);
+  color: #f3efff;
+  font-family: inherit;
+  font-size: 16px;
+  outline: none;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.fight-chat-form input:focus {
+  border-color: #4ff2ff;
+}
+
+.fight-chat-send {
+  flex: none;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 0;
+  background: linear-gradient(180deg, #8ff8ff 0%, #39d4f0 100%);
+  color: #04131f;
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 900;
+  cursor: pointer;
+  touch-action: manipulation;
 }

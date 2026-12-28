@@ -12,7 +12,7 @@ import {
   APPLE_REDIRECT_URI,
   googleSignInReady,
   appleSignInReady
-} from './auth-config.js?v=20261231j';
+} from './auth-config.js?v=20261231k';
 
 const GOOGLE_SRC = 'https://accounts.google.com/gsi/client';
 const APPLE_SRC = 'https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js';
