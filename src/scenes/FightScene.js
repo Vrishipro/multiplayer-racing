@@ -3,11 +3,11 @@
 // rival's body and ringing off the rival's blade when the two swords meet, in
 // a close over-the-shoulder duel camera with an optional first-person view.
 
-import { session, localIndex } from '../session.js?v=20261230d';
-import { bus } from '../bus.js?v=20261230d';
-import { send, broadcast, closeNet } from '../net.js?v=20261230d';
-import { haptic } from '../haptics.js?v=20261230d';
-import { sfx, unlockAudio } from '../sfx.js?v=20261230d';
+import { session, localIndex } from '../session.js?v=20261231a';
+import { bus } from '../bus.js?v=20261231a';
+import { send, broadcast, closeNet } from '../net.js?v=20261231a';
+import { haptic } from '../haptics.js?v=20261231a';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231a';
 import {
   DuelSim,
   DuelAI,
@@ -27,10 +27,11 @@ import {
   FURY_DAMAGE,
   PARRY_CD,
   mirrorQ
-} from '../duel.js?v=20261230d';
-import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20261230d';
-import { recordResult, getCurrentProfile } from '../accounts.js?v=20261230d';
-import { START_X, lineBlocked } from '../arena.js?v=20261230d';
+} from '../duel.js?v=20261231a';
+import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20261231a';
+import { recordResult, getCurrentProfile } from '../accounts.js?v=20261231a';
+import { unlockOmega } from '../omega.js?v=20261231a';
+import { START_X, lineBlocked } from '../arena.js?v=20261231a';
 import {
   FLOOR_Y,
   STANCE_POSES,
@@ -41,7 +42,7 @@ import {
   projectPoint,
   renderWorld,
   paletteFor
-} from '../engine3d.js?v=20261230d';
+} from '../engine3d.js?v=20261231a';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 const FONT = "'Trebuchet MS', 'Avenir Next', system-ui, sans-serif";
@@ -249,7 +250,8 @@ export class FightScene extends Phaser.Scene {
     );
     this.sim.endless = this.tutorial;
     if (this.mode === 'ai' && !this.tutorial) {
-      this.ai = this.gridMode ? new DuelAIGrid() : new DuelAI();
+      const level = session.aiLevel === 'omega' ? 'omega' : 'normal';
+      this.ai = this.gridMode ? new DuelAIGrid(level) : new DuelAI(level);
     } else {
       this.ai = null;
     }
@@ -272,6 +274,7 @@ export class FightScene extends Phaser.Scene {
     this.paused = false;
     this.matchOverShown = false;
     this.recorded = false;
+    this.omegaUnlockedNow = false;
     this.overAt = 0;
     this.opponentLeft = false;
     this.disconnected = false;
@@ -1877,7 +1880,8 @@ export class FightScene extends Phaser.Scene {
       const winName = TEAM_NAMES[this.winner === 1 ? 1 : 0];
       this.endSub.setText(won ? `Your ${TEAM_NAMES[myTeam]} team wins the battle!` : `${winName} team wins the battle.`);
     } else {
-      this.endSub.setText(won ? `You defeated ${opponentName}!` : `${opponentName} wins the duel.`);
+      const unlockNote = won && this.omegaUnlockedNow ? ' Omega unlocked in the main menu!' : '';
+      this.endSub.setText(won ? `You defeated ${opponentName}!${unlockNote}` : `${opponentName} wins the duel.`);
     }
     const prof = getCurrentProfile();
     this.endRecord.setText(
@@ -2933,6 +2937,11 @@ export class FightScene extends Phaser.Scene {
     this.winner = winnerTeam;
     const won = this.players[this.local].team === winnerTeam;
     recordResult(won);
+    // Beating the default Computer in a solo duel unlocks the Omega robot.
+    this.omegaUnlockedNow = false;
+    if (won && this.mode === 'ai' && !this.tutorial && session.aiLevel !== 'omega') {
+      this.omegaUnlockedNow = unlockOmega();
+    }
     this.overAt = this.time.now + (this.slowmo ? 2400 : 1150);
     this.time.delayedCall(520, () => {
       if (!this.leaving) sfx(won ? 'win' : 'lose');
@@ -3143,7 +3152,8 @@ export class FightScene extends Phaser.Scene {
     this.tutorial = false;
     this.tutorialComplete = false;
     this.sim.endless = false;
-    this.ai = this.gridMode ? new DuelAIGrid() : new DuelAI();
+    const level = session.aiLevel === 'omega' ? 'omega' : 'normal';
+    this.ai = this.gridMode ? new DuelAIGrid(level) : new DuelAI(level);
     this.profiles[1] = {
       username: 'Computer',
       loadout: this.profiles[1].loadout,
@@ -3282,12 +3292,14 @@ export class FightScene extends Phaser.Scene {
     }
     this.matchOverShown = false;
     this.recorded = false;
+    this.omegaUnlockedNow = false;
     this.disconnected = false;
     this.rematchWaiting = false;
     this.opponentLeft = false;
     this.paused = false;
     this.winner = null;
     this.overAt = 0;
+    if (this.ai && this.ai.reset) this.ai.reset();
     this.seenEvents.clear();
     this.pendingEvents = [];
     this.wireEvents = [];

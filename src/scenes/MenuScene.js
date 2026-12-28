@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20261230d';
-import { bus } from '../bus.js?v=20261230d';
+import { session } from '../session.js?v=20261231a';
+import { bus } from '../bus.js?v=20261231a';
 import {
   prepareOnline,
   startBrowsing,
@@ -14,8 +14,8 @@ import {
   sendTo,
   broadcast,
   setMembers
-} from '../net.js?v=20261230d';
-import { iconDataURI } from '../icons.js?v=20261230d';
+} from '../net.js?v=20261231a';
+import { iconDataURI } from '../icons.js?v=20261231a';
 import {
   ARMORS,
   TRIMS,
@@ -24,19 +24,20 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20261230d';
-import { drawKnightPreview } from '../engine3d.js?v=20261230d';
-import * as accounts from '../accounts.js?v=20261230d';
-import { haptic } from '../haptics.js?v=20261230d';
-import { sfx, unlockAudio } from '../sfx.js?v=20261230d';
+} from '../art.js?v=20261231a';
+import { drawKnightPreview } from '../engine3d.js?v=20261231a';
+import * as accounts from '../accounts.js?v=20261231a';
+import { haptic } from '../haptics.js?v=20261231a';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231a';
 import {
   mountGoogleButton,
   onGoogleCredential,
   signInWithApple,
   googleSignInReady,
   appleSignInReady
-} from '../oauth.js?v=20261230d';
-import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261230d';
+} from '../oauth.js?v=20261231a';
+import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231a';
+import { omegaUnlocked } from '../omega.js?v=20261231a';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
@@ -79,6 +80,9 @@ function cleanRoster(list) {
 const MAX_ROOM_PLAYERS = 6;
 
 const CPU_LOADOUT = { armor: 0, trim: 1, cape: 2, glow: 1, blade: 2 };
+// Omega, the very hard robot unlocked by beating the Computer: amethyst armor,
+// gold trim, midnight cape, violet glow and a royal blade.
+const OMEGA_LOADOUT = { armor: 5, trim: 1, cape: 0, glow: 3, blade: 5 };
 
 export class MenuScene extends Phaser.Scene {
   constructor() {
@@ -370,6 +374,16 @@ export class MenuScene extends Phaser.Scene {
     const defendHint = COARSE
       ? 'Meet the rival\'s blade with your own to clash and turn a cut aside, then strike while they are open — and use the dodge button to slip clear.'
       : 'Meet the rival\'s blade with your own to clash and turn a cut aside, then strike while they are open — and press <kbd>Space</kbd> to dodge.';
+    const omegaReady = omegaUnlocked();
+    const omegaEntry = omegaReady
+      ? `<button class="btn btn-rose btn-lg" data-action="start-omega">
+           <span class="btn-ic">${icon('skull', '#ffffff', 24)}</span>
+           <span class="btn-text"><strong>Play vs Omega</strong><small>Very hard robot — lightning hands, feints and ruthless ripostes</small></span>
+         </button>`
+      : `<button class="btn btn-ghost btn-lg" data-action="omega-locked">
+           <span class="btn-ic">${icon('lock', '#ffd166', 24)}</span>
+           <span class="btn-text"><strong>Omega — Locked</strong><small>Beat the Computer in a duel to unlock a very hard robot</small></span>
+         </button>`;
 
     return `
       <section class="hero">
@@ -384,6 +398,7 @@ export class MenuScene extends Phaser.Scene {
             <span class="btn-ic">${icon('bot', '#06121f', 24)}</span>
             <span class="btn-text"><strong>Play vs Computer</strong><small>Practice duel against a blade AI</small></span>
           </button>
+          ${omegaEntry}
           <button class="btn btn-violet btn-lg" data-action="slowmo">
             <span class="btn-ic">${icon('hourglass', '#150b33', 24)}</span>
             <span class="btn-text"><strong>Slow-Mo Duel</strong><small>Cinematic fight in slow motion — see every attack and parry</small></span>
@@ -426,7 +441,8 @@ export class MenuScene extends Phaser.Scene {
   // --- sword style chooser (asked before every solo duel) -------------------
 
   chooseSword(kind) {
-    this.pendingDuel = kind === 'slowmo' ? 'slowmo' : 'ai';
+    this.pendingDuel =
+      kind === 'slowmo' ? 'slowmo' : kind === 'omega' && omegaUnlocked() ? 'omega' : 'ai';
     haptic('tick');
     sfx('tap');
     this.go('style');
@@ -434,14 +450,20 @@ export class MenuScene extends Phaser.Scene {
 
   renderStyleChoice() {
     const slow = this.pendingDuel === 'slowmo';
+    const omega = this.pendingDuel === 'omega';
+    const sub = slow
+      ? 'Slow-Mo Duel · pick how the blades fight'
+      : omega
+        ? 'Omega · Very Hard — parries almost every cut, feints and ripostes. Bring your best.'
+        : 'Play vs Computer · pick how the blades fight';
     return `
       <section class="menu-card narrow">
         <button class="link-back" data-action="back" data-to="home">${icon('chevron-left', '#e9e6ff', 18)} Back</button>
         <div class="card-title">
-          <div class="title-badge">${icon('swords', '#ffd166', 24)}</div>
+          <div class="title-badge">${icon(omega ? 'skull' : 'swords', '#ffd166', 24)}</div>
           <div>
             <h2>Choose your sword fight</h2>
-            <p class="muted">${slow ? 'Slow-Mo Duel' : 'Play vs Computer'} · pick how the blades fight</p>
+            <p class="muted">${sub}</p>
           </div>
         </div>
         <div class="action-list">
@@ -1385,6 +1407,7 @@ export class MenuScene extends Phaser.Scene {
     this.keepNet = true;
     session.tutorial = false;
     session.slowmo = false;
+    session.aiLevel = 'normal';
     session.view = this.viewPref;
     if (session.mode === 'host' && this.hostRoom) {
       session.swordMode = this.hostRoom.sword === 'grid' ? 'grid' : 'free';
@@ -1406,6 +1429,7 @@ export class MenuScene extends Phaser.Scene {
     session.mode = 'ai';
     session.tutorial = false;
     session.slowmo = false;
+    session.aiLevel = 'normal';
     session.code = '';
     session.players = null;
     session.localIndex = 0;
@@ -1421,6 +1445,30 @@ export class MenuScene extends Phaser.Scene {
     this.scene.start('Fight');
   }
 
+  startOmega() {
+    if (this.starting) return;
+    this.starting = true;
+    this.keepNet = false;
+    closeNet();
+    session.mode = 'ai';
+    session.tutorial = false;
+    session.slowmo = false;
+    session.aiLevel = 'omega';
+    session.code = '';
+    session.players = null;
+    session.localIndex = 0;
+    session.playerConns = null;
+    session.view = this.viewPref;
+    session.swordMode = this.swordPref;
+    session.p1 = { username: this.profile.username, loadout: normalizeLoadout(this.profile.loadout) };
+    session.p2 = { username: 'Omega', loadout: normalizeLoadout(OMEGA_LOADOUT) };
+    unlockAudio();
+    haptic('guard');
+    sfx('swing');
+    if (this.root) this.root.style.display = 'none';
+    this.scene.start('Fight');
+  }
+
   startSlowMo() {
     if (this.starting) return;
     this.starting = true;
@@ -1429,6 +1477,7 @@ export class MenuScene extends Phaser.Scene {
     session.mode = 'ai';
     session.tutorial = false;
     session.slowmo = true;
+    session.aiLevel = 'normal';
     session.code = '';
     session.players = null;
     session.localIndex = 0;
@@ -1452,6 +1501,7 @@ export class MenuScene extends Phaser.Scene {
     session.mode = 'ai';
     session.tutorial = true;
     session.slowmo = false;
+    session.aiLevel = 'normal';
     session.code = '';
     session.players = null;
     session.localIndex = 0;
@@ -1528,6 +1578,19 @@ export class MenuScene extends Phaser.Scene {
       case 'start-ai':
         this.chooseSword('ai');
         break;
+      case 'start-omega':
+        if (omegaUnlocked()) this.chooseSword('omega');
+        else {
+          haptic('tick');
+          sfx('tap');
+          this.showToast('Beat the Computer in a duel to unlock Omega.');
+        }
+        break;
+      case 'omega-locked':
+        haptic('tick');
+        sfx('tap');
+        this.showToast('Locked — beat the Computer in a duel to unlock Omega.');
+        break;
       case 'slowmo':
         this.chooseSword('slowmo');
         break;
@@ -1540,6 +1603,7 @@ export class MenuScene extends Phaser.Scene {
         }
         session.swordMode = this.swordPref;
         if (this.pendingDuel === 'slowmo') this.startSlowMo();
+        else if (this.pendingDuel === 'omega') this.startOmega();
         else this.startAI();
         break;
       case 'room-sword':

@@ -24,6 +24,9 @@ export const session = {
   // Sword fighting style for the next duel: 'free' (the sword follows the
   // cursor) or 'grid' (the original four-quadrant lane duel).
   swordMode: 'free',
+  // Solo computer opponent: 'normal' (the default Computer) or 'omega', the
+  // very hard robot unlocked by beating the default one.
+  aiLevel: 'normal',
   // Preferred camera for the next duel: 'third' (Fortnite-like chase) or 'first'.
   view: 'third',
   players: null,
@@ -47,6 +50,7 @@ export function resetSession() {
   session.tutorial = false;
   session.slowmo = false;
   session.swordMode = 'free';
+  session.aiLevel = 'normal';
   session.view = 'third';
   session.players = null;
   session.localIndex = 0;
