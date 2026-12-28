@@ -5,6 +5,11 @@
 //
 // The player pastes their Supabase Project URL and anon public key once on
 // the cloud setup screen; both live in this device's localStorage.
+//
+// When the owner fills in src/cloud-config.js, that shared backend is used by
+// every visitor instead and the setup screen disappears for players.
+
+import { cloudUrl, cloudAnonKey } from './cloud-config.js?v=20261231f';
 
 const CONFIG_KEY = 'bladequad.cloud.config';
 const SESSION_KEY = 'bladequad.cloud.session';
@@ -38,7 +43,21 @@ function drop(key) {
   }
 }
 
+/// The shared backend baked into the site (src/cloud-config.js), if any.
+export function builtInCloudConfig() {
+  const url = cloudUrl();
+  const key = cloudAnonKey();
+  if (!/^https:\/\/[^\s]+\.[^\s]+/i.test(url) || key.length < 16) return null;
+  return { url, key };
+}
+
+export function cloudBuiltIn() {
+  return !!builtInCloudConfig();
+}
+
 export function cloudConfig() {
+  const baked = builtInCloudConfig();
+  if (baked) return baked;
   const cfg = readJSON(CONFIG_KEY, null);
   if (!cfg || typeof cfg.url !== 'string' || typeof cfg.key !== 'string') return null;
   if (!/^https:\/\/[^\s]+/i.test(cfg.url) || cfg.key.length < 16) return null;
