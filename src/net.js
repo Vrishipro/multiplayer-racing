@@ -9,7 +9,7 @@
 // fromId), 'netConnOpened' {id}, 'netConnClosed' {id}, 'netClosed',
 // 'netError' {message}, 'rooms' (array of public rooms).
 
-import { bus } from './bus.js?v=20261229a';
+import { bus } from './bus.js?v=20261229b';
 
 const PREFIX = 'bq4-';
 const PUB_PREFIX = 'bq4pub-';

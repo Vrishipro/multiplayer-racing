@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20261229a';
-import { bus } from '../bus.js?v=20261229a';
+import { session } from '../session.js?v=20261229b';
+import { bus } from '../bus.js?v=20261229b';
 import {
   prepareOnline,
   startBrowsing,
@@ -14,8 +14,8 @@ import {
   sendTo,
   broadcast,
   setMembers
-} from '../net.js?v=20261229a';
-import { iconDataURI } from '../icons.js?v=20261229a';
+} from '../net.js?v=20261229b';
+import { iconDataURI } from '../icons.js?v=20261229b';
 import {
   ARMORS,
   TRIMS,
@@ -24,11 +24,11 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20261229a';
-import { drawKnightPreview } from '../engine3d.js?v=20261229a';
-import * as accounts from '../accounts.js?v=20261229a';
-import { haptic } from '../haptics.js?v=20261229a';
-import { sfx, unlockAudio } from '../sfx.js?v=20261229a';
+} from '../art.js?v=20261229b';
+import { drawKnightPreview } from '../engine3d.js?v=20261229b';
+import * as accounts from '../accounts.js?v=20261229b';
+import { haptic } from '../haptics.js?v=20261229b';
+import { sfx, unlockAudio } from '../sfx.js?v=20261229b';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
