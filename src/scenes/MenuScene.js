@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20261230a';
-import { bus } from '../bus.js?v=20261230a';
+import { session } from '../session.js?v=20261230b';
+import { bus } from '../bus.js?v=20261230b';
 import {
   prepareOnline,
   startBrowsing,
@@ -14,8 +14,8 @@ import {
   sendTo,
   broadcast,
   setMembers
-} from '../net.js?v=20261230a';
-import { iconDataURI } from '../icons.js?v=20261230a';
+} from '../net.js?v=20261230b';
+import { iconDataURI } from '../icons.js?v=20261230b';
 import {
   ARMORS,
   TRIMS,
@@ -24,18 +24,18 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20261230a';
-import { drawKnightPreview } from '../engine3d.js?v=20261230a';
-import * as accounts from '../accounts.js?v=20261230a';
-import { haptic } from '../haptics.js?v=20261230a';
-import { sfx, unlockAudio } from '../sfx.js?v=20261230a';
+} from '../art.js?v=20261230b';
+import { drawKnightPreview } from '../engine3d.js?v=20261230b';
+import * as accounts from '../accounts.js?v=20261230b';
+import { haptic } from '../haptics.js?v=20261230b';
+import { sfx, unlockAudio } from '../sfx.js?v=20261230b';
 import {
   mountGoogleButton,
   onGoogleCredential,
   signInWithApple,
   googleSignInReady,
   appleSignInReady
-} from '../oauth.js?v=20261230a';
+} from '../oauth.js?v=20261230b';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
@@ -106,6 +106,13 @@ export class MenuScene extends Phaser.Scene {
     this.starting = false;
     this.keepNet = false;
     this.toastMsg = '';
+    // First visit to the site: ask whether to open the tutorial.
+    this.welcome = false;
+    try {
+      this.welcome = localStorage.getItem('bladequad.welcomed') !== '1';
+    } catch (error) {
+      this.welcome = true;
+    }
     try {
       this.viewPref = localStorage.getItem('bladequad.view') === 'first' ? 'first' : 'third';
     } catch (error) {
@@ -257,9 +264,37 @@ export class MenuScene extends Phaser.Scene {
       </div>
       <main class="menu-main">${body}</main>
       <div class="toast" role="status"></div>
+      ${this.welcome ? this.renderWelcome() : ''}
     `;
 
     this.afterRender();
+  }
+
+  // --- first-visit prompt ---------------------------------------------------
+
+  renderWelcome() {
+    return `
+      <div class="welcome-dark" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+        <div class="welcome-card">
+          <div class="title-badge">${icon('graduation-cap', '#ffd166', 28)}</div>
+          <h2 id="welcome-title">Welcome to Blade Quadrants</h2>
+          <p class="muted">Would you like to go to the tutorial?</p>
+          <div class="stack">
+            <button class="btn btn-gold btn-full" data-action="welcome-tutorial">${icon('play', '#201203', 18)} Go to Tutorial</button>
+            <button class="btn btn-ghost btn-full" data-action="welcome-skip">Not now</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  closeWelcome() {
+    this.welcome = false;
+    try {
+      localStorage.setItem('bladequad.welcomed', '1');
+    } catch (error) {
+      // The prompt is simply asked again next time.
+    }
   }
 
   afterRender() {
@@ -1433,6 +1468,16 @@ export class MenuScene extends Phaser.Scene {
         break;
       case 'provider-back':
         this.go('auth');
+        break;
+      case 'welcome-tutorial':
+        this.closeWelcome();
+        this.startTutorial();
+        break;
+      case 'welcome-skip':
+        this.closeWelcome();
+        haptic('tick');
+        sfx('tap');
+        this.render();
         break;
       case 'apple-auth':
         this.startAppleAuth();

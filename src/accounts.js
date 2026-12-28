@@ -6,7 +6,7 @@
 // device (the OAuth popup needs app credentials that a static game does not
 // ship with). The provider account is remembered and signs straight back in.
 
-import { DEFAULT_LOADOUT, normalizeLoadout, cloneLoadout } from './art.js?v=20261230a';
+import { DEFAULT_LOADOUT, normalizeLoadout, cloneLoadout } from './art.js?v=20261230b';
 
 const STORE_KEY = 'bladequad.accounts.v2';
 const SESSION_KEY = 'bladequad.session.v2';
