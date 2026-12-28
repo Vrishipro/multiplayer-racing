@@ -34,7 +34,21 @@ export const HAPTICS = {
 
   charge: { curves: [{ parameter: 'intensity', points: [{ time: 0, value: 0.1 }, { time: 0.6, value: 1 }, { time: 0.8, value: 0 }], time: 0 }], events: [{ duration: 0.8, intensity: 0.4, sharpness: 0.3, time: 0, type: 'continuous' }] },
 
-  crash: { events: [{ intensity: 1, sharpness: 0.9, time: 0, type: 'transient' }, { decayTime: 0.2, duration: 0.22, intensity: 0.5, sharpness: 0.15, time: 0.02, type: 'continuous' }] }
+  crash: { events: [{ intensity: 1, sharpness: 0.9, time: 0, type: 'transient' }, { decayTime: 0.2, duration: 0.22, intensity: 0.5, sharpness: 0.15, time: 0.02, type: 'continuous' }] },
+
+  guard: { events: [{ intensity: 0.4, sharpness: 0.85, time: 0, type: 'transient' }] },
+
+  clash: { events: [{ intensity: 0.9, sharpness: 0.95, time: 0, type: 'transient' }, { attackTime: 0.005, decayTime: 0.14, duration: 0.16, intensity: 0.5, sharpness: 0.8, time: 0.015, type: 'continuous' }] },
+
+  parry: { events: [{ intensity: 0.8, sharpness: 1, time: 0, type: 'transient' }, { intensity: 1, sharpness: 0.95, time: 0.07, type: 'transient' }, { decayTime: 0.18, duration: 0.2, intensity: 0.4, sharpness: 0.7, time: 0.08, type: 'continuous' }] },
+
+  hit: { events: [{ intensity: 1, sharpness: 0.85, time: 0, type: 'transient' }, { attackTime: 0.005, decayTime: 0.3, duration: 0.34, intensity: 0.75, sharpness: 0.15, time: 0.02, type: 'continuous' }] },
+
+  fury: { events: [{ attackTime: 0.16, decayTime: 0.04, duration: 0.22, intensity: 0.5, sharpness: 0.45, time: 0, type: 'continuous' }, { intensity: 1, sharpness: 0.9, time: 0.24, type: 'transient' }, { decayTime: 0.35, duration: 0.4, intensity: 0.65, sharpness: 0.2, time: 0.25, type: 'continuous' }] },
+
+  ko: { events: [{ intensity: 1, sharpness: 0.7, time: 0, type: 'transient' }, { decayTime: 0.7, duration: 0.9, intensity: 0.85, sharpness: 0.1, time: 0.03, type: 'continuous' }] },
+
+  uiTap: { events: [{ intensity: 0.6, sharpness: 1, time: 0, type: 'transient' }] }
 };
 
 const channel =

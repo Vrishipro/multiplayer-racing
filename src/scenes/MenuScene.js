@@ -1,10 +1,76 @@
-// Main menu: local two-player, host an online room, or join one by code.
+// Main menu: accounts, customization, friends, online lobby. The duel itself
+// runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
+// colosseum, so text entry and scrolling behave natively on every device.
 
 import { session } from '../session.js';
 import { bus } from '../bus.js';
-import { hostRoom, joinRoom, closeNet } from '../net.js';
+import {
+  prepareOnline,
+  startBrowsing,
+  refreshRooms,
+  hostRoom,
+  joinRoom,
+  closeNet,
+  sendTo,
+  broadcast,
+  setMembers
+} from '../net.js';
+import { iconDataURI } from '../icons.js';
+import {
+  ARMORS,
+  TRIMS,
+  CAPES,
+  GLOWS,
+  BLADES,
+  cloneLoadout,
+  normalizeLoadout
+} from '../art.js';
+import { drawKnightPreview } from '../engine3d.js';
+import * as accounts from '../accounts.js';
+import { haptic } from '../haptics.js';
+import { sfx, unlockAudio } from '../sfx.js';
 
-const FONT = '-apple-system, system-ui, sans-serif';
+const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
+
+function esc(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function colorHex(n) {
+  return '#' + Number(n).toString(16).padStart(6, '0');
+}
+
+function icon(name, color = '#ffffff', size = 18) {
+  const uri = iconDataURI(name, color);
+  if (!uri) return '';
+  return `<img class="ic" width="${size}" height="${size}" alt="" src="${uri}">`;
+}
+
+function cleanProfile(raw) {
+  const name =
+    raw && typeof raw.username === 'string' && raw.username.trim()
+      ? raw.username.trim().slice(0, 14)
+      : 'Fighter';
+  return { username: name, loadout: normalizeLoadout(raw && raw.loadout) };
+}
+
+function cleanRoster(list) {
+  if (!Array.isArray(list) || list.length < 2) return null;
+  return list.slice(0, 6).map((raw, i) => {
+    const p = cleanProfile(raw);
+    p.team = raw && (raw.team === 0 || raw.team === 1) ? raw.team : i === 1 ? 1 : 0;
+    return p;
+  });
+}
+
+const MAX_ROOM_PLAYERS = 6;
+
+const CPU_LOADOUT = { armor: 0, trim: 1, cape: 2, glow: 1, blade: 2 };
 
 export class MenuScene extends Phaser.Scene {
   constructor() {
@@ -12,277 +78,1365 @@ export class MenuScene extends Phaser.Scene {
   }
 
   create() {
-    this.phase = 'home';
+    this.screen = 'home';
+    session.tutorial = false;
+    session.slowmo = false;
+    this.authTab = 'signin';
+    this.provider = null;
+    this.profile = accounts.getCurrentProfile();
+    this.draftLoadout = cloneLoadout(this.profile.loadout);
+    this.netPhase = 'idle'; // idle | hosting | joining | lobby
+    this.pendingDuel = 'ai'; // which duel the sword-style chooser is for
+    this.roomCode = '';
+    this.joinCode = '';
+    this.netMessage = '';
+    this.netError = '';
+    this.publicRooms = [];
+    this.room = null;
+    this.hostRoom = null;
+    this.formError = '';
+    this.friendsError = '';
     this.starting = false;
-    this.cameras.main.setBackgroundColor(0x0e1f17);
+    this.keepNet = false;
+    this.toastMsg = '';
+    try {
+      this.viewPref = localStorage.getItem('bladequad.view') === 'first' ? 'first' : 'third';
+    } catch (error) {
+      this.viewPref = 'third';
+    }
+    session.view = this.viewPref;
+    try {
+      this.swordPref = localStorage.getItem('bladequad.sword') === 'grid' ? 'grid' : 'free';
+    } catch (error) {
+      this.swordPref = 'free';
+    }
+    session.swordMode = this.swordPref;
 
-    this.title = this.add
-      .text(0, 0, 'MULTIPLAYER RACING', {
-        fontFamily: FONT,
-        fontSize: '32px',
-        fontStyle: '800',
-        color: '#ffffff',
-        stroke: '#0b0f16',
-        strokeThickness: 6
-      })
-      .setOrigin(0.5);
+    this.bg = this.add.image(0, 0, 'bg-sky3d').setOrigin(0.5, 0.5).setDepth(0).setTint(0x8e97b6);
+    this.embers = null;
 
-    this.subtitle = this.add
-      .text(0, 0, 'Two cars · One circuit · First to 3 laps', {
-        fontFamily: FONT,
-        fontSize: '16px',
-        fontStyle: '600',
-        color: '#b8c4bd'
-      })
-      .setOrigin(0.5);
-
-    this.localBtn = this.makeButton('LOCAL 2 PLAYERS', 0x2f7bf6, () =>
-      this.startLocal()
-    );
-    this.createBtn = this.makeButton('CREATE ONLINE ROOM', 0xe63946, () =>
-      this.startHosting()
-    );
-    this.joinBtn = this.makeButton('JOIN ONLINE ROOM', 0x1f9d55, () =>
-      this.startJoining()
-    );
-    this.enterBtn = this.makeButton('JOIN', 0x1f9d55, () => this.submitCode());
-    this.backBtn = this.makeButton('BACK', 0x4b5563, () => this.goHome());
-
-    this.codeText = this.add
-      .text(0, 0, '', {
-        fontFamily: FONT,
-        fontSize: '60px',
-        fontStyle: '800',
-        color: '#ffd166',
-        stroke: '#0b0f16',
-        strokeThickness: 6
-      })
-      .setOrigin(0.5);
-
-    this.statusText = this.add
-      .text(0, 0, '', {
-        fontFamily: FONT,
-        fontSize: '18px',
-        fontStyle: '600',
-        color: '#f2f4f8',
-        align: 'center',
-        wordWrap: { width: 320 }
-      })
-      .setOrigin(0.5);
-
-    // A DOM field for the room code: the only text entry in the game.
-    this.inputEl = document.createElement('input');
-    this.inputEl.setAttribute('maxlength', '4');
-    this.inputEl.setAttribute('autocapitalize', 'characters');
-    this.inputEl.setAttribute('autocomplete', 'off');
-    this.inputEl.setAttribute('spellcheck', 'false');
-    this.inputEl.placeholder = 'CODE';
-    Object.assign(this.inputEl.style, {
-      position: 'fixed',
-      width: '170px',
-      height: '58px',
-      textAlign: 'center',
-      fontSize: '30px',
-      fontWeight: '800',
-      letterSpacing: '8px',
-      textTransform: 'uppercase',
-      color: '#ffffff',
-      background: 'rgba(11, 15, 22, 0.85)',
-      border: '2px solid rgba(255, 255, 255, 0.65)',
-      borderRadius: '14px',
-      outline: 'none',
-      display: 'none',
-      zIndex: '5'
-    });
-    document.body.appendChild(this.inputEl);
-    this.onInputKey = (event) => {
-      if (event.key === 'Enter') {
-        event.preventDefault();
-        this.submitCode();
-      }
-    };
-    this.inputEl.addEventListener('keydown', this.onInputKey);
+    this.root = document.createElement('div');
+    this.root.className = 'menu-overlay';
+    const uiRoot = document.getElementById('ui-root') || document.body;
+    uiRoot.appendChild(this.root);
+    this.boundClick = (event) => this.onRootClick(event);
+    this.root.addEventListener('click', this.boundClick);
 
     this.netHandlers = [
-      ['netReady', ({ code }) => this.onHostReady(code)],
-      ['netConnected', () => this.onConnected()],
-      ['netError', ({ message }) => this.onNetError(message)]
+      ['netReady', (data) => this.onNetReady(data)],
+      ['netConnected', () => this.onNetConnected()],
+      ['netData', (message, fromId) => this.onNetData(message, fromId)],
+      ['netConnOpened', (info) => this.onNetConnOpened(info)],
+      ['netConnClosed', (info) => this.onNetConnClosed(info)],
+      ['netError', (data) => this.onNetError(data)],
+      ['netClosed', () => this.onNetClosed()],
+      ['rooms', (list) => this.onRooms(list)]
     ];
     for (const [event, fn] of this.netHandlers) bus.on(event, fn);
 
     this.scale.on('resize', this.layout, this);
 
     this.events.once('shutdown', () => {
+      if (!this.keepNet) closeNet();
+      if (this.root && this.root.parentNode) this.root.parentNode.removeChild(this.root);
       for (const [event, fn] of this.netHandlers) bus.off(event, fn);
       this.scale.off('resize', this.layout, this);
-      this.inputEl.removeEventListener('keydown', this.onInputKey);
-      if (this.inputEl.parentNode) this.inputEl.parentNode.removeChild(this.inputEl);
+      if (this.embers) {
+        this.embers.destroy();
+        this.embers = null;
+      }
+      clearTimeout(this.toastTimer);
     });
-
-    this.setPhase('home');
-  }
-
-  makeButton(label, color, onClick) {
-    const rect = this.add
-      .rectangle(0, 0, 280, 58, color, 0.94)
-      .setStrokeStyle(2, 0xffffff, 0.6)
-      .setInteractive({ useHandCursor: true });
-    const text = this.add
-      .text(0, 0, label, {
-        fontFamily: FONT,
-        fontSize: '19px',
-        fontStyle: '800',
-        color: '#ffffff'
-      })
-      .setOrigin(0.5);
-
-    rect.on('pointerdown', () => rect.setScale(0.96));
-    rect.on('pointerup', () => {
-      rect.setScale(1);
-      onClick();
-    });
-    rect.on('pointerout', () => rect.setScale(1));
-
-    return { rect, text };
-  }
-
-  showButton(button, visible) {
-    button.rect.setVisible(visible);
-    button.text.setVisible(visible);
-    if (visible) button.rect.setInteractive();
-    else button.rect.disableInteractive();
-  }
-
-  setPhase(phase) {
-    this.phase = phase;
-    const home = phase === 'home';
-    const hosting = phase === 'hosting';
-    const joining = phase === 'joining';
-
-    this.showButton(this.localBtn, home);
-    this.showButton(this.createBtn, home);
-    this.showButton(this.joinBtn, home);
-    this.showButton(this.enterBtn, joining);
-    this.showButton(this.backBtn, hosting || joining);
-
-    this.codeText.setVisible(hosting);
-    if (!hosting) this.codeText.setText('');
-    this.statusText.setText('');
-
-    this.inputEl.style.display = joining ? 'block' : 'none';
-    if (joining) {
-      this.inputEl.value = '';
-      setTimeout(() => this.inputEl.focus(), 80);
-    } else {
-      this.inputEl.blur();
-    }
 
     this.layout(this.scale.gameSize);
+    this.render();
   }
+
+  // --- backdrop -------------------------------------------------------------
 
   layout(size) {
-    const { width, height } = size;
-    this.cameras.resize(width, height);
+    const w = size.width;
+    const h = size.height;
+    this.cameras.resize(w, h);
+    const scale = Math.max(w / 1024, h / 768);
+    this.bg.setDisplaySize(1024 * scale, 768 * scale).setPosition(w / 2, h / 2);
 
-    const cx = width / 2;
-    this.title.setPosition(cx, height * 0.2);
-    this.subtitle.setPosition(cx, height * 0.2 + 42);
-
-    this.placeButton(this.localBtn, cx, height * 0.42);
-    this.placeButton(this.createBtn, cx, height * 0.54);
-    this.placeButton(this.joinBtn, cx, height * 0.66);
-
-    this.placeButton(this.enterBtn, cx, height * 0.56);
-    this.placeButton(this.backBtn, cx, height * 0.82);
-
-    this.codeText.setPosition(cx, height * 0.43);
-    this.statusText.setPosition(cx, height * 0.68);
-
-    if (this.phase === 'joining') this.placeInput(cx, height * 0.43);
+    if (this.embers) {
+      this.embers.destroy();
+      this.embers = null;
+    }
+    this.embers = this.add
+      .particles(0, 0, 'px-dust', {
+        x: { min: 0, max: w },
+        y: { min: h * 0.45, max: h + 10 },
+        lifespan: { min: 4500, max: 8500 },
+        speedY: { min: -80, max: -28 },
+        speedX: { min: -16, max: 16 },
+        scale: { min: 0.5, max: 1.4 },
+        alpha: { start: 0.65, end: 0 },
+        tint: [0x4ff2ff, 0xff5fa8, 0xffd166],
+        frequency: 190,
+        blendMode: 'ADD'
+      })
+      .setDepth(4);
   }
 
-  placeButton(button, x, y) {
-    button.rect.setPosition(x, y);
-    button.text.setPosition(x, y);
+  // --- rendering ------------------------------------------------------------
+
+  go(screen) {
+    this.screen = screen;
+    this.formError = '';
+    this.friendsError = '';
+    if (screen === 'customize') this.draftLoadout = cloneLoadout(this.profile.loadout);
+    this.render();
+    const main = this.root.querySelector('.menu-main');
+    if (main) main.scrollTop = 0;
   }
 
-  placeInput(cx, cy) {
-    const rect = this.game.canvas.getBoundingClientRect();
-    const scaleX = rect.width / this.scale.gameSize.width;
-    const scaleY = rect.height / this.scale.gameSize.height;
-    this.inputEl.style.display = 'block';
-    this.inputEl.style.left = `${rect.left + cx * scaleX}px`;
-    this.inputEl.style.top = `${rect.top + cy * scaleY}px`;
-    this.inputEl.style.transform = 'translate(-50%, -50%)';
+  render() {
+    this.profile = accounts.getCurrentProfile();
+    let body = '';
+    switch (this.screen) {
+      case 'auth':
+        body = this.renderAuth();
+        break;
+      case 'provider':
+        body = this.renderProvider();
+        break;
+      case 'account':
+        body = this.renderAccount();
+        break;
+      case 'friends':
+        body = this.renderFriends();
+        break;
+      case 'customize':
+        body = this.renderCustomize();
+        break;
+      case 'style':
+        body = this.renderStyleChoice();
+        break;
+      case 'online':
+        body = this.renderOnline();
+        break;
+      default:
+        body = this.renderHome();
+    }
+
+    const p = this.profile;
+    const armor = ARMORS[p.loadout.armor];
+    const chip = p.signedIn
+      ? `<button class="account-chip" data-action="account" title="Account">
+           <span class="avatar" style="--av:${colorHex(armor.base)}">${esc(p.username.slice(0, 1).toUpperCase())}</span>
+           <span class="chip-name">${esc(p.username)}</span>
+           ${p.provider !== 'local' ? `<span class="provider-dot">${esc(accounts.providerLabel(p.provider))}</span>` : ''}
+         </button>`
+      : `<button class="account-chip guest" data-action="auth">${icon('log-in', '#ffd166', 16)}<span>Sign in</span></button>`;
+
+    this.root.innerHTML = `
+      <div class="menu-top">
+        <button class="brand-mini" data-action="home">${icon('swords', '#ffd166', 20)}<span>BLADE QUADRANTS</span></button>
+        ${chip}
+      </div>
+      <main class="menu-main">${body}</main>
+      <div class="toast" role="status"></div>
+    `;
+
+    this.afterRender();
   }
 
-  startLocal() {
-    session.mode = 'local';
-    session.code = '';
+  afterRender() {
+    const main = this.root.querySelector('.menu-main');
+    if (main) main.scrollTop = 0;
+
+    if (this.screen === 'auth') {
+      const form = this.root.querySelector('#auth-form');
+      if (form) form.addEventListener('submit', (event) => this.submitAuth(event));
+    } else if (this.screen === 'provider') {
+      const form = this.root.querySelector('#provider-form');
+      if (form) form.addEventListener('submit', (event) => this.submitProvider(event));
+    } else if (this.screen === 'friends') {
+      const form = this.root.querySelector('#friends-form');
+      if (form) form.addEventListener('submit', (event) => this.submitFriend(event));
+    } else if (this.screen === 'online' && this.netPhase === 'idle') {
+      const form = this.root.querySelector('#join-form');
+      if (form) form.addEventListener('submit', (event) => this.submitJoin(event));
+    } else if (this.screen === 'customize') {
+      const canvas = this.root.querySelector('#fighter-preview');
+      if (canvas) drawKnightPreview(canvas, this.draftLoadout);
+      this.root.querySelectorAll('.swatch').forEach((btn) => {
+        btn.addEventListener('click', () => this.pickSwatch(btn));
+      });
+    }
+  }
+
+  showToast(text) {
+    this.toastMsg = text;
+    const el = this.root.querySelector('.toast');
+    if (!el) return;
+    el.textContent = text;
+    el.classList.add('show');
+    clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => {
+      el.classList.remove('show');
+    }, 2800);
+  }
+
+  // --- home -----------------------------------------------------------------
+
+  renderHome() {
+    const p = this.profile;
+    const friendsCount = p.signedIn ? p.friends.length : 0;
+    const record = p.stats.wins || p.stats.losses
+      ? `<span class="stat-pill">${icon('trophy', '#ffd166', 14)} ${p.stats.wins}W · ${p.stats.losses}L</span>`
+      : '';
+    const greet = p.signedIn
+      ? `<div class="home-greet"><span>Welcome back, <b>${esc(p.username)}</b></span>${record}</div>`
+      : `<div class="home-greet"><span>Playing as <b>${esc(p.username)}</b> · guest fighter</span></div>`;
+
+    const moveHint = COARSE
+      ? 'The left stick steps toward, away from or around your rival. Keep moving — a still blade is an easy target.'
+      : '<kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> step toward, away from or around your rival. Keep moving — a still blade is an easy target.';
+    const strikeHint = COARSE
+      ? 'Every duel starts by picking how the blades fight: Free Sword (your sword follows your finger and cuts when its edge sweeps through your rival) or Grid Sword (point at a lane and tap to cut down it).'
+      : 'Every duel starts by picking how the blades fight: Free Sword (your sword follows the cursor and cuts when its edge sweeps through your rival) or Grid Sword (point at a lane and click to cut down it).';
+    const defendHint = COARSE
+      ? 'Meet the rival\'s blade with your own to clash and turn a cut aside, then strike while they are open — and use the dodge button to slip clear.'
+      : 'Meet the rival\'s blade with your own to clash and turn a cut aside, then strike while they are open — and press <kbd>Space</kbd> to dodge.';
+
+    return `
+      <section class="hero">
+        <div class="kicker">${icon('swords', '#ffd166', 15)} CYBERPUNK 3D ARENA DUEL</div>
+        <h1><span>BLADE</span><strong>QUADRANTS</strong></h1>
+        <p class="tagline">Neon city arena. Freehand sword duels: your blade follows your cursor — sweep the edge through your rival to cut, and meet steel with steel to clash.</p>
+      </section>
+      <section class="menu-card home-card">
+        ${greet}
+        <div class="action-list">
+          <button class="btn btn-cyan btn-lg" data-action="start-ai">
+            <span class="btn-ic">${icon('bot', '#06121f', 24)}</span>
+            <span class="btn-text"><strong>Play vs Computer</strong><small>Practice duel against a blade AI</small></span>
+          </button>
+          <button class="btn btn-violet btn-lg" data-action="slowmo">
+            <span class="btn-ic">${icon('hourglass', '#150b33', 24)}</span>
+            <span class="btn-text"><strong>Slow-Mo Duel</strong><small>Cinematic fight in slow motion — see every attack and parry</small></span>
+          </button>
+          <button class="btn btn-gold btn-lg" data-action="tutorial">
+            <span class="btn-ic">${icon('graduation-cap', '#201203', 24)}</span>
+            <span class="btn-text"><strong>Tutorial</strong><small>Guided drill for both styles: free sword and grid sword</small></span>
+          </button>
+          <button class="btn btn-rose btn-lg" data-action="online">
+            <span class="btn-ic">${icon('wifi', '#ffffff', 24)}</span>
+            <span class="btn-text"><strong>Online Duel</strong><small>Public rooms with Orange &amp; White teams, or a private code</small></span>
+          </button>
+          <div class="action-row">
+            <button class="btn btn-ghost" data-action="customize">${icon('palette', '#ffd166', 18)} Customize Fighter</button>
+            <button class="btn btn-ghost" data-action="friends">${icon('users', '#4ff2ff', 18)} Friends${friendsCount ? `<span class="badge">${friendsCount}</span>` : ''}</button>
+          </div>
+          <div class="view-select">
+            <span class="view-label">${icon('camera', '#9fe8ff', 15)} View</span>
+            <button class="view-btn ${this.viewPref === 'third' ? 'active' : ''}" data-action="set-view" data-view="third">Third Person</button>
+            <button class="view-btn ${this.viewPref === 'first' ? 'active' : ''}" data-action="set-view" data-view="first">First Person</button>
+          </div>
+        </div>
+        ${
+          p.signedIn
+            ? ''
+            : `<button class="signin-banner" data-action="auth">
+                 <span>${icon('log-in', '#ffd166', 18)} Save your fighter, friends list and record</span>
+                 <strong>Sign In / Create Account</strong>
+               </button>`
+        }
+        <div class="howto">
+          <div class="howto-step"><span class="howto-n">1</span><b>Step around</b><p>${moveHint}</p></div>
+          <div class="howto-step"><span class="howto-n">2</span><b>Swing the sword</b><p>${strikeHint}</p></div>
+          <div class="howto-step"><span class="howto-n">3</span><b>Clash &amp; dodge</b><p>${defendHint}</p></div>
+        </div>
+      </section>
+    `;
+  }
+
+  // --- sword style chooser (asked before every solo duel) -------------------
+
+  chooseSword(kind) {
+    this.pendingDuel = kind === 'slowmo' ? 'slowmo' : 'ai';
+    haptic('tick');
+    sfx('tap');
+    this.go('style');
+  }
+
+  renderStyleChoice() {
+    const slow = this.pendingDuel === 'slowmo';
+    return `
+      <section class="menu-card narrow">
+        <button class="link-back" data-action="back" data-to="home">${icon('chevron-left', '#e9e6ff', 18)} Back</button>
+        <div class="card-title">
+          <div class="title-badge">${icon('swords', '#ffd166', 24)}</div>
+          <div>
+            <h2>Choose your sword fight</h2>
+            <p class="muted">${slow ? 'Slow-Mo Duel' : 'Play vs Computer'} · pick how the blades fight</p>
+          </div>
+        </div>
+        <div class="action-list">
+          <button class="btn btn-cyan btn-lg" data-action="pick-sword" data-sword="free">
+            <span class="btn-ic">${icon('swords', '#06121f', 24)}</span>
+            <span class="btn-text"><strong>Free Sword</strong><small>Your sword follows your cursor and swings where you sweep it — the edge cuts when it truly reaches them, and blades that meet clash</small></span>
+          </button>
+          <button class="btn btn-violet btn-lg" data-action="pick-sword" data-sword="grid">
+            <span class="btn-ic">${icon('crosshair', '#150b33', 24)}</span>
+            <span class="btn-text"><strong>Grid Sword</strong><small>Four strike quadrants: point your blade at a lane, cut down that lane, and match the rival's lane with your blade to parry</small></span>
+          </button>
+        </div>
+      </section>
+    `;
+  }
+
+  // --- auth -----------------------------------------------------------------
+
+  renderAuth() {
+    const signup = this.authTab === 'signup';
+    return `
+      <section class="menu-card narrow">
+        <button class="link-back" data-action="back" data-to="home">${icon('chevron-left', '#e9e6ff', 18)} Back</button>
+        <div class="card-title">
+          <div class="title-badge">${icon('shield', '#ffd166', 24)}</div>
+          <div>
+            <h2>${signup ? 'Create your fighter' : 'Welcome back'}</h2>
+            <p class="muted">${signup ? 'Claim a name, save your look and build a friends list.' : 'Sign in to your saved fighter.'}</p>
+          </div>
+        </div>
+        <div class="tabs" role="tablist">
+          <button class="tab ${signup ? '' : 'active'}" data-action="auth-tab" data-tab="signin" role="tab">Sign In</button>
+          <button class="tab ${signup ? 'active' : ''}" data-action="auth-tab" data-tab="signup" role="tab">Create Account</button>
+        </div>
+        <form id="auth-form" class="form" autocomplete="on" novalidate>
+          <label>Username
+            <input name="username" type="text" maxlength="14" autocapitalize="none" autocomplete="username" spellcheck="false" placeholder="3–14 letters, numbers, _">
+          </label>
+          <label>Password
+            <input name="password" type="password" maxlength="64" autocomplete="${signup ? 'new-password' : 'current-password'}" placeholder="At least 4 characters">
+          </label>
+          ${
+            signup
+              ? `<label>Confirm password
+                   <input name="confirm" type="password" maxlength="64" autocomplete="new-password" placeholder="Type it again">
+                 </label>`
+              : ''
+          }
+          <div class="form-error" id="form-error" role="alert">${esc(this.formError)}</div>
+          <button class="btn btn-cyan btn-full" type="submit">${signup ? 'Create Account' : 'Sign In'}</button>
+        </form>
+        <div class="divider"><span>or continue with</span></div>
+        <div class="oauth-row">
+          <button class="btn oauth google" data-action="provider" data-provider="google" type="button"><span class="g-badge">G</span> Google</button>
+          <button class="btn oauth apple" data-action="provider" data-provider="apple" type="button">${icon('apple', '#ffffff', 18)} Apple</button>
+        </div>
+        <p class="fineprint">${icon('lock', '#9aa0ad', 13)} Accounts, friends and records are stored on this device. Passwords are salted and hashed.</p>
+      </section>
+    `;
+  }
+
+  async submitAuth(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const errorEl = form.querySelector('#form-error');
+    const button = form.querySelector('button[type="submit"]');
+    const username = (form.elements.username?.value || '').trim();
+    const password = form.elements.password?.value || '';
+    const signup = this.authTab === 'signup';
+    this.formError = '';
+    if (errorEl) errorEl.textContent = '';
+
+    if (signup) {
+      if (form.elements.confirm && form.elements.confirm.value !== password) {
+        this.formError = 'Passwords do not match.';
+        if (errorEl) errorEl.textContent = this.formError;
+        return;
+      }
+    }
+    if (button) {
+      button.disabled = true;
+      button.textContent = signup ? 'Forging account…' : 'Checking…';
+    }
+    const result = signup
+      ? await accounts.signUp(username, password)
+      : await accounts.signIn(username, password);
+    if (button) button.disabled = false;
+    if (!result.ok) {
+      this.formError = result.error;
+      if (errorEl) errorEl.textContent = result.error;
+      if (button) button.textContent = signup ? 'Create Account' : 'Sign In';
+      return;
+    }
+    this.profile = result.profile;
+    this.draftLoadout = cloneLoadout(result.profile.loadout);
+    haptic('parry');
+    sfx('win');
+    this.go('home');
+    this.showToast(signup ? `Account created. Welcome, ${result.profile.username}!` : `Welcome back, ${result.profile.username}!`);
+  }
+
+  renderProvider() {
+    const provider = this.provider === 'apple' ? 'apple' : 'google';
+    const label = provider === 'apple' ? 'Apple' : 'Google';
+    return `
+      <section class="menu-card narrow">
+        <button class="link-back" data-action="provider-back">${icon('chevron-left', '#e9e6ff', 18)} Back</button>
+        <div class="provider-head">
+          <div class="provider-mark ${provider}">${provider === 'google' ? '<span class="g-badge big">G</span>' : icon('apple', '#ffffff', 32)}</div>
+          <h2>Continue with ${label}</h2>
+          <p class="muted">Link your ${label} identity to a saved fighter on this device. No password to remember — your look, friends and record stay here.</p>
+        </div>
+        <form id="provider-form" class="form" novalidate>
+          <label>${label} email or account name
+            <input name="email" type="text" autocapitalize="none" autocomplete="email" spellcheck="false" placeholder="${provider === 'google' ? 'you@gmail.com' : 'you@icloud.com'}">
+          </label>
+          <div class="form-error" id="form-error" role="alert">${esc(this.formError)}</div>
+          <button class="btn btn-cyan btn-full" type="submit">Continue with ${label}</button>
+        </form>
+        <p class="fineprint">${icon('info', '#9aa0ad', 13)} Device-linked sign-in: no external popup is needed, and the same ${label} name brings you back to this profile.</p>
+      </section>
+    `;
+  }
+
+  async submitProvider(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const errorEl = form.querySelector('#form-error');
+    const button = form.querySelector('button[type="submit"]');
+    const email = (form.elements.email?.value || '').trim();
+    if (button) {
+      button.disabled = true;
+      button.textContent = 'Linking…';
+    }
+    const result = await accounts.providerSignIn(this.provider, email);
+    if (button) button.disabled = false;
+    if (!result.ok) {
+      this.formError = result.error;
+      if (errorEl) errorEl.textContent = result.error;
+      if (button) button.textContent = `Continue with ${this.provider === 'apple' ? 'Apple' : 'Google'}`;
+      return;
+    }
+    this.profile = result.profile;
+    this.draftLoadout = cloneLoadout(result.profile.loadout);
+    haptic('parry');
+    sfx('win');
+    this.go('home');
+    const label = this.provider === 'apple' ? 'Apple' : 'Google';
+    this.showToast(
+      result.created
+        ? `Signed in with ${label}. Your fighter is ${result.profile.username}.`
+        : `Welcome back, ${result.profile.username}!`
+    );
+  }
+
+  renderAccount() {
+    const p = this.profile;
+    if (!p.signedIn) return this.renderAuth();
+    const armor = ARMORS[p.loadout.armor];
+    const provider = p.provider === 'local' ? 'Username & password' : `${accounts.providerLabel(p.provider)} sign-in`;
+    return `
+      <section class="menu-card narrow">
+        <button class="link-back" data-action="back" data-to="home">${icon('chevron-left', '#e9e6ff', 18)} Back</button>
+        <div class="account-hero">
+          <div class="avatar big" style="--av:${colorHex(armor.base)}">${esc(p.username.slice(0, 1).toUpperCase())}</div>
+          <h2>${esc(p.username)}</h2>
+          <p class="muted">${esc(provider)} · saved on this device</p>
+        </div>
+        <div class="stats-row">
+          <div class="stat-card"><b>${p.stats.wins}</b><span>Victories</span></div>
+          <div class="stat-card"><b>${p.stats.losses}</b><span>Defeats</span></div>
+          <div class="stat-card"><b>${p.friends.length}</b><span>Friends</span></div>
+        </div>
+        <div class="stack">
+          <button class="btn btn-ghost" data-action="customize">${icon('palette', '#ffd166', 18)} Customize Fighter</button>
+          <button class="btn btn-ghost" data-action="friends">${icon('users', '#4ff2ff', 18)} Friends List</button>
+          <button class="btn btn-ghost danger" data-action="sign-out">${icon('log-out', '#ff8fa3', 18)} Sign Out</button>
+        </div>
+      </section>
+    `;
+  }
+
+  // --- friends --------------------------------------------------------------
+
+  renderFriends() {
+    const p = this.profile;
+    if (!p.signedIn) {
+      return `
+        <section class="menu-card narrow">
+          <button class="link-back" data-action="back" data-to="home">${icon('chevron-left', '#e9e6ff', 18)} Back</button>
+          <div class="empty-state">
+            <div class="empty-mark">${icon('users', '#8f88b3', 36)}</div>
+            <h2>Friends need an account</h2>
+            <p class="muted">Sign in or create an account to keep a friends list saved with your fighter.</p>
+            <div class="stack">
+              <button class="btn btn-cyan" data-action="auth">Sign In / Create Account</button>
+              <button class="btn btn-ghost" data-action="back" data-to="home">Keep playing as guest</button>
+            </div>
+          </div>
+        </section>
+      `;
+    }
+    const friends = accounts.getFriends();
+    const rows = friends.length
+      ? friends
+          .map(
+            (f) => `
+          <li class="friend-row">
+            <span class="friend-avatar">${esc(f.username.slice(0, 1).toUpperCase())}</span>
+            <span class="friend-info">
+              <b>${esc(f.username)}</b>
+              <small>${f.known ? `Local rival · ${f.stats.wins}W–${f.stats.losses}L` : 'Rival · saved to your list'}</small>
+            </span>
+            <button class="icon-btn" data-action="remove-friend" data-name="${esc(f.username)}" title="Remove friend" aria-label="Remove ${esc(f.username)}">${icon('x', '#ffb3c1', 16)}</button>
+          </li>`
+          )
+          .join('')
+      : `<li class="friend-empty">${icon('users', '#8f88b3', 24)}<span>No rivals yet. Add a friend's username below.</span></li>`;
+
+    return `
+      <section class="menu-card narrow">
+        <button class="link-back" data-action="back" data-to="home">${icon('chevron-left', '#e9e6ff', 18)} Back</button>
+        <div class="card-title">
+          <div class="title-badge">${icon('users', '#4ff2ff', 24)}</div>
+          <div><h2>Friends</h2><p class="muted">Your rival list, saved with ${esc(p.username)}.</p></div>
+        </div>
+        <form id="friends-form" class="inline-form" novalidate>
+          <input name="friend" type="text" maxlength="14" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="Friend's username">
+          <button class="btn btn-cyan" type="submit">${icon('user-plus', '#06121f', 18)} Add</button>
+        </form>
+        <div class="form-error" id="friends-error" role="alert">${esc(this.friendsError)}</div>
+        <ul class="friend-list">${rows}</ul>
+        <div class="hint-box">${icon('wifi', '#4ff2ff', 16)}<span>Friends are saved here. To duel, create an <b>Online Duel</b> room and share its 4-letter code with them.</span></div>
+        <button class="btn btn-rose btn-full" data-action="online">${icon('swords', '#ffffff', 18)} Start an Online Duel</button>
+      </section>
+    `;
+  }
+
+  submitFriend(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const input = form.elements.friend;
+    const errorEl = this.root.querySelector('#friends-error');
+    const result = accounts.addFriend(input?.value || '');
+    if (!result.ok) {
+      this.friendsError = result.error;
+      if (errorEl) errorEl.textContent = result.error;
+      return;
+    }
+    this.friendsError = '';
+    haptic('tick');
+    sfx('tap');
+    this.render();
+    this.showToast(`${result.username} added to your friends.`);
+  }
+
+  // --- customization --------------------------------------------------------
+
+  swatchGroup(title, key, list) {
+    const current = this.draftLoadout[key];
+    return `
+      <div class="swatch-group">
+        <div class="swatch-title"><span>${title}</span><em id="label-${key}">${esc(list[current].name)}</em></div>
+        <div class="swatches">
+          ${list
+            .map(
+              (opt, i) => `
+            <button type="button" class="swatch ${i === current ? 'selected' : ''}" data-group="${key}" data-index="${i}"
+              style="--sw:${colorHex(opt.base)};--sw2:${colorHex(opt.light || opt.base)}"
+              title="${esc(opt.name)}" aria-label="${title}: ${esc(opt.name)}" aria-pressed="${i === current}"></button>`
+            )
+            .join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  renderCustomize() {
+    return `
+      <section class="menu-card wide">
+        <div class="screen-head">
+          <button class="link-back" data-action="back" data-to="home">${icon('chevron-left', '#e9e6ff', 18)} Back</button>
+          <h2>Customize Fighter</h2>
+          <span class="pill">${esc(this.profile.username)}</span>
+        </div>
+        <div class="customize-grid">
+          <div class="preview-wrap">
+            <canvas id="fighter-preview" width="480" height="600" aria-label="3D fighter preview"></canvas>
+            <p class="preview-note">${icon('sparkles', '#ffd166', 14)} Changes preview live. Save to keep them.</p>
+          </div>
+          <div class="options">
+            ${this.swatchGroup('Suit', 'armor', ARMORS)}
+            ${this.swatchGroup('Chrome', 'trim', TRIMS)}
+            ${this.swatchGroup('Holo Coat', 'cape', CAPES)}
+            ${this.swatchGroup('Neon Glow', 'glow', GLOWS)}
+            ${this.swatchGroup('Energy Blade', 'blade', BLADES)}
+            <div class="customize-actions">
+              <button class="btn btn-cyan" data-action="customize-save">${icon('save', '#06121f', 18)} Save Fighter</button>
+              <button class="btn btn-ghost" data-action="back" data-to="home">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  pickSwatch(btn) {
+    const group = btn.dataset.group;
+    const index = Number(btn.dataset.index);
+    const lists = { armor: ARMORS, trim: TRIMS, cape: CAPES, glow: GLOWS, blade: BLADES };
+    if (!lists[group] || !Number.isInteger(index)) return;
+    this.draftLoadout = { ...this.draftLoadout, [group]: index };
+    const canvas = this.root.querySelector('#fighter-preview');
+    if (canvas) drawKnightPreview(canvas, this.draftLoadout);
+    this.root.querySelectorAll(`.swatch[data-group="${group}"]`).forEach((other) => {
+      const on = other === btn;
+      other.classList.toggle('selected', on);
+      other.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    const label = this.root.querySelector(`#label-${group}`);
+    if (label) label.textContent = lists[group][index].name;
+    haptic('guard');
+    sfx('guard');
+  }
+
+  // --- online lobby ---------------------------------------------------------
+
+  openOnline() {
+    this.netPhase = 'idle';
+    this.room = null;
+    this.hostRoom = null;
+    this.roomCode = '';
+    this.joinCode = '';
+    this.netError = '';
+    this.netMessage = '';
+    this.publicRooms = [];
+    this.screen = 'online';
+    prepareOnline();
+    startBrowsing();
+    this.render();
+  }
+
+  leaveOnline() {
     closeNet();
-    this.launchRace();
+    this.netPhase = 'idle';
+    this.roomCode = '';
+    this.joinCode = '';
+    this.room = null;
+    this.hostRoom = null;
+    this.netError = '';
+    this.netMessage = '';
+    this.publicRooms = [];
   }
 
-  startHosting() {
-    this.starting = false;
-    session.mode = 'host';
-    this.setPhase('hosting');
-    this.statusText.setText('Creating room…');
-    hostRoom();
+  renderOnline() {
+    if (this.netPhase === 'hosting') {
+      return `
+        <section class="menu-card narrow lobby-card">
+          <div class="card-title">
+            <div class="title-badge">${icon('wifi', '#ff8fa3', 24)}</div>
+            <div><h2>Online Duel</h2><p class="muted">Opening your room…</p></div>
+          </div>
+          <div class="waiting-box"><span class="spinner"></span><p>Raising the arena…</p></div>
+          <button class="btn btn-ghost btn-full" data-action="leave-room">Cancel</button>
+        </section>
+      `;
+    }
+    if (this.netPhase === 'joining') {
+      return `
+        <section class="menu-card narrow lobby-card">
+          <div class="card-title">
+            <div class="title-badge">${icon('swords', '#4ff2ff', 24)}</div>
+            <div><h2>Joining ${esc(this.joinCode)}</h2><p class="muted">Entering the room…</p></div>
+          </div>
+          <div class="waiting-box"><span class="spinner"></span><p id="net-message">${esc(this.netMessage || 'Connecting…')}</p></div>
+          <button class="btn btn-ghost btn-full" data-action="leave-room">Cancel</button>
+        </section>
+      `;
+    }
+    if (this.netPhase === 'lobby') {
+      return this.renderRoomLobby();
+    }
+    return this.renderOnlineHome();
   }
 
-  startJoining() {
-    this.starting = false;
-    this.setPhase('joining');
-    this.statusText.setText('Enter the 4-letter room code');
+  renderOnlineHome() {
+    return `
+      <section class="menu-card narrow">
+        <button class="link-back" data-action="back" data-to="home">${icon('chevron-left', '#e9e6ff', 18)} Back</button>
+        <div class="card-title">
+          <div class="title-badge">${icon('wifi', '#ff8fa3', 24)}</div>
+          <div><h2>Online Rooms</h2><p class="muted">Jump into a public room or host your own with Orange and White teams.</p></div>
+        </div>
+        <div class="form-error" role="alert">${esc(this.netError)}</div>
+        <div class="action-row">
+          <button class="btn btn-rose" data-action="host-public">${icon('wifi', '#ffffff', 18)} Public Room</button>
+          <button class="btn btn-ghost" data-action="host-private">${icon('lock', '#ffd166', 18)} Private Room</button>
+        </div>
+        <div class="room-list-head">
+          <span>PUBLIC ROOMS</span>
+          <button class="icon-btn" data-action="refresh-rooms" title="Refresh rooms" aria-label="Refresh rooms">${icon('rotate-ccw', '#9fe8ff', 16)}</button>
+        </div>
+        <div id="public-rooms" class="room-list">${this.renderRoomList()}</div>
+        <div class="divider"><span>or join with a code</span></div>
+        <form id="join-form" class="inline-form" novalidate>
+          <input name="code" type="text" maxlength="4" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="CODE">
+          <button class="btn btn-cyan" type="submit">${icon('swords', '#06121f', 18)} Join</button>
+        </form>
+        <p class="fineprint">${icon('users', '#9aa0ad', 13)} You appear as <b>${esc(this.profile.username)}</b> with your saved fighter. The host assigns teams.</p>
+      </section>
+    `;
   }
 
-  submitCode() {
-    if (this.phase !== 'joining') return;
-    const code = (this.inputEl.value || '')
+  renderRoomList() {
+    const rooms = this.publicRooms || [];
+    if (!rooms.length) {
+      return `<div class="room-empty">${icon('wifi', '#8f88b3', 22)}<span>No public rooms open right now. Open one and it shows up here for everyone.</span></div>`;
+    }
+    return rooms
+      .map((r) => {
+        const players = Array.isArray(r.players) ? r.players : [];
+        if (r.status && r.status !== 'lobby') {
+          return `<div class="room-row busy">
+            <span class="room-main"><b>${esc(r.hostName || 'Host')}'s room</b><small>${esc(r.code || 'PUB')} · battling now</small></span>
+            <span class="pill">In battle</span>
+          </div>`;
+        }
+        const c0 = players.filter((p) => p.team === 0).length;
+        const c1 = players.filter((p) => p.team === 1).length;
+        const full = players.length >= MAX_ROOM_PLAYERS;
+        return `<div class="room-row">
+          <span class="room-main">
+            <b>${esc(r.hostName || 'Host')}'s room</b>
+            <small><i class="team-dot orange"></i>${c0} Orange · <i class="team-dot white"></i>${c1} White</small>
+          </span>
+          ${
+            full
+              ? `<span class="pill">Full</span>`
+              : `<button class="btn btn-cyan btn-sm" data-action="join-room" data-peer="${esc(r.peerId)}" data-label="${esc(r.code || 'Room')}">Join</button>`
+          }
+        </div>`;
+      })
+      .join('');
+  }
+
+  renderRoomLobby() {
+    const room = this.hostRoom || this.room;
+    if (!room) return this.renderOnlineHome();
+    const isHost = !!this.hostRoom;
+    const players = Array.isArray(room.players) ? room.players : [];
+    const c0 = players.filter((p) => p.team === 0).length;
+    const c1 = players.filter((p) => p.team === 1).length;
+    const canStart = players.length >= 2 && c0 >= 1 && c1 >= 1;
+
+    const rows = players
+      .map((p) => {
+        const team = p.team === 1 ? 1 : 0;
+        const isMe = isHost ? p.id === 'host' : p.username === this.profile.username;
+        const assign = isHost
+          ? `<span class="team-pick">
+               <button class="team-btn orange ${team === 0 ? 'active' : ''}" data-action="assign-team" data-id="${esc(p.id)}" data-team="0" title="Orange team" aria-label="Move ${esc(p.username)} to Orange team" aria-pressed="${team === 0}"></button>
+               <button class="team-btn white ${team === 1 ? 'active' : ''}" data-action="assign-team" data-id="${esc(p.id)}" data-team="1" title="White team" aria-label="Move ${esc(p.username)} to White team" aria-pressed="${team === 1}"></button>
+             </span>`
+          : '';
+        return `<li class="friend-row room-player">
+          <span class="friend-avatar team-${team === 0 ? 'orange' : 'white'}">${esc(String(p.username).slice(0, 1).toUpperCase())}</span>
+          <span class="friend-info">
+            <b>${esc(p.username)}${p.host || p.id === 'host' ? ` ${icon('crown', '#ffd166', 13)}` : ''}${isMe ? ' <span class="pill me">YOU</span>' : ''}</b>
+            <small>${team === 0 ? 'Orange team' : 'White team'}</small>
+          </span>
+          ${assign}
+        </li>`;
+      })
+      .join('');
+
+    const codeBox = room.public
+      ? `<div class="room-banner public">${icon('wifi', '#4ff2ff', 18)}<span><b>Public room</b> · ${esc(room.code)}<small>Anyone can find this room in the public list.</small></span></div>`
+      : `<div class="room-code-box">
+           <span>ROOM CODE</span>
+           <strong id="room-code">${esc(room.code)}</strong>
+           <button class="btn btn-cyan" data-action="copy-code">${icon('copy', '#06121f', 18)} Copy Code</button>
+         </div>`;
+
+    return `
+      <section class="menu-card narrow lobby-card">
+        <button class="link-back" data-action="leave-room">${icon('chevron-left', '#e9e6ff', 18)} Leave Room</button>
+        <div class="card-title">
+          <div class="title-badge">${icon('users', '#ff9d4d', 24)}</div>
+          <div>
+            <h2>${esc(room.hostName)}'s Room</h2>
+            <p class="muted">${room.public ? 'Public room' : 'Private room'} · ${players.length}/${MAX_ROOM_PLAYERS} fighters</p>
+          </div>
+        </div>
+        ${codeBox}
+        <div class="lobby-status" id="net-message">${
+          isHost
+            ? canStart
+              ? 'Assign teams, then start the battle when you are ready.'
+              : 'Wait for a rival, or assign at least one fighter to each team.'
+            : `Waiting for ${esc(room.hostName)} to start the battle…`
+        }</div>
+        <ul class="friend-list">${rows}</ul>
+        <div class="view-select">
+          <span class="view-label">${icon('swords', '#ffd166', 15)} Sword</span>
+          <button class="view-btn ${room.sword === 'grid' ? '' : 'active'}" data-action="room-sword" data-sword="free" ${isHost ? '' : 'disabled'}>Free Sword</button>
+          <button class="view-btn ${room.sword === 'grid' ? 'active' : ''}" data-action="room-sword" data-sword="grid" ${isHost ? '' : 'disabled'}>Grid Sword</button>
+        </div>
+        <div class="hint-box">${icon('shield', '#9fe8ff', 16)}<span><b>Orange</b> and <b>White</b> are the two teams. ${
+          isHost
+            ? 'Tap a team colour beside a fighter to move them, and pick how the blades fight above.'
+            : 'The host decides who fights on each team and how the blades fight.'
+        }</span></div>
+        ${
+          isHost
+            ? `<button class="btn btn-rose btn-lg btn-full" data-action="start-room" ${canStart ? '' : 'disabled'}>
+                 <span class="btn-ic">${icon('swords', '#ffffff', 22)}</span>
+                 <span class="btn-text"><strong>Start Battle</strong><small>${c0} Orange vs ${c1} White</small></span>
+               </button>`
+            : `<div class="waiting-box"><span class="spinner"></span><p>Waiting for the host…</p></div>`
+        }
+        <div class="form-error" role="alert">${esc(this.netError)}</div>
+      </section>
+    `;
+  }
+
+  startHosting(isPublic) {
+    if (this.starting) return;
+    prepareOnline();
+    this.netPhase = 'hosting';
+    this.roomCode = '';
+    this.room = null;
+    this.hostRoom = null;
+    this.netError = '';
+    this.netMessage = 'Opening your room…';
+    this.screen = 'online';
+    this.render();
+    hostRoom(!!isPublic);
+  }
+
+  startJoining(target, label) {
+    if (this.starting) return;
+    this.netPhase = 'joining';
+    this.joinCode = label || target;
+    this.room = null;
+    this.hostRoom = null;
+    this.netError = '';
+    this.netMessage = `Connecting to ${this.joinCode}…`;
+    this.screen = 'online';
+    this.render();
+    joinRoom(target, { username: this.profile.username, loadout: normalizeLoadout(this.profile.loadout) });
+  }
+
+  submitJoin(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const input = form.elements.code;
+    const code = String(input?.value || '')
       .trim()
       .toUpperCase()
       .replace(/[^A-Z0-9]/g, '')
       .slice(0, 4);
     if (code.length !== 4) {
-      this.statusText.setText('Type the 4-character code');
+      this.netError = 'Type the 4-character room code.';
+      const el = this.root.querySelector('.form-error');
+      if (el) el.textContent = this.netError;
       return;
     }
-    session.mode = 'client';
-    session.code = code;
-    this.inputEl.blur();
-    this.statusText.setText(`Joining room ${code}…`);
-    joinRoom(code);
+    this.startJoining(code, code);
   }
 
-  onHostReady(code) {
-    if (this.phase !== 'hosting') return;
-    this.codeText.setText(code);
-    this.statusText.setText('Share this code.\nWaiting for an opponent…');
+  copyRoomCode() {
+    const text = (this.hostRoom && this.hostRoom.code) || (this.room && this.room.code) || this.roomCode;
+    if (!text) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard
+        .writeText(text)
+        .then(() => this.showToast('Room code copied. Send it to your rival!'))
+        .catch(() => this.showToast(`Room code: ${text}`));
+    } else {
+      this.showToast(`Room code: ${text}`);
+    }
   }
 
-  onConnected() {
+  // --- networking -----------------------------------------------------------
+
+  publicRoomInfo() {
+    const r = this.hostRoom;
+    if (!r) return null;
+    return {
+      code: r.code,
+      public: r.public,
+      hostName: r.hostName,
+      status: r.status,
+      sword: r.sword === 'grid' ? 'grid' : 'free',
+      players: r.players.map((p) => ({ username: p.username, team: p.team, host: p.id === 'host' }))
+    };
+  }
+
+  broadcastRoom() {
+    if (!this.hostRoom) return;
+    const info = this.publicRoomInfo();
+    if (info) broadcast({ t: 'room', room: info });
+  }
+
+  onNetReady(data) {
+    if (this.netPhase !== 'hosting' || this.starting) return;
+    this.roomCode = data.code;
+    this.hostRoom = {
+      code: data.code,
+      public: !!data.public,
+      hostName: this.profile.username,
+      status: 'lobby',
+      sword: this.swordPref === 'grid' ? 'grid' : 'free',
+      players: [
+        {
+          id: 'host',
+          username: this.profile.username,
+          loadout: normalizeLoadout(this.profile.loadout),
+          team: 0
+        }
+      ]
+    };
+    this.room = this.hostRoom;
+    this.netPhase = 'lobby';
+    this.netError = '';
+    this.netMessage = '';
+    if (this.screen === 'online') this.render();
+  }
+
+  onNetConnected() {
+    if (this.starting) return;
+    const status = this.root.querySelector('#net-message');
+    if (status && this.netPhase === 'joining') status.textContent = 'Joining the room…';
+  }
+
+  onNetConnOpened(info) {
+    if (this.starting || !this.hostRoom || !info || !info.id) return;
+    const room = this.publicRoomInfo();
+    if (room) sendTo(info.id, { t: 'room', room });
+  }
+
+  onNetConnClosed(info) {
+    if (this.starting || !info || !info.id) return;
+    if (this.hostRoom && this.netPhase === 'lobby') {
+      const before = this.hostRoom.players.length;
+      this.hostRoom.players = this.hostRoom.players.filter((p) => p.id !== info.id);
+      if (this.hostRoom.players.length !== before) {
+        this.broadcastRoom();
+        if (this.screen === 'online') this.render();
+      }
+    }
+  }
+
+  onNetData(message, fromId) {
+    if (!message || typeof message !== 'object' || this.starting) return;
+
+    if (this.hostRoom && this.netPhase === 'lobby') {
+      if (message.t === 'dir') {
+        const room = this.publicRoomInfo();
+        if (room && fromId) sendTo(fromId, { t: 'room', room });
+        return;
+      }
+      if (message.t === 'join') {
+        const id = fromId || '';
+        if (!id) return;
+        if (this.hostRoom.status !== 'lobby') {
+          sendTo(id, { t: 'reject', reason: 'That room is already battling.' });
+          return;
+        }
+        const existing = this.hostRoom.players.find((p) => p.id === id);
+        if (existing) {
+          sendTo(id, { t: 'joined', code: this.hostRoom.code, public: this.hostRoom.public, hostName: this.hostRoom.hostName });
+          sendTo(id, { t: 'room', room: this.publicRoomInfo() });
+          return;
+        }
+        if (this.hostRoom.players.length >= MAX_ROOM_PLAYERS) {
+          sendTo(id, { t: 'reject', reason: 'That room is full.' });
+          return;
+        }
+        const guest = cleanProfile(message.profile);
+        const c0 = this.hostRoom.players.filter((p) => p.team === 0).length;
+        const c1 = this.hostRoom.players.length - c0;
+        const team = c0 <= c1 ? 0 : 1;
+        this.hostRoom.players.push({ id, username: guest.username, loadout: guest.loadout, team });
+        sendTo(id, { t: 'joined', code: this.hostRoom.code, public: this.hostRoom.public, hostName: this.hostRoom.hostName });
+        this.broadcastRoom();
+        haptic('tick');
+        sfx('tap');
+        if (this.screen === 'online') this.render();
+        return;
+      }
+      if (message.t === 'leave') {
+        if (fromId) this.onNetConnClosed({ id: fromId });
+        return;
+      }
+      return;
+    }
+
+    if (this.netPhase === 'joining' || this.netPhase === 'lobby') {
+      if (message.t === 'joined') {
+        this.netPhase = 'lobby';
+        this.room = {
+          code: message.code || this.joinCode,
+          public: !!message.public,
+          hostName: message.hostName || 'Host',
+          status: 'lobby',
+          players: []
+        };
+        if (this.screen === 'online') this.render();
+        return;
+      }
+      if (message.t === 'room' && message.room) {
+        this.room = message.room;
+        if (this.screen === 'online') this.render();
+        return;
+      }
+      if (message.t === 'reject') {
+        const reason = message.reason || 'Could not join the room.';
+        closeNet();
+        this.netPhase = 'idle';
+        this.room = null;
+        this.hostRoom = null;
+        this.netError = reason;
+        this.screen = 'online';
+        prepareOnline();
+        startBrowsing();
+        this.render();
+        return;
+      }
+      if (message.t === 'start') {
+        const roster = cleanRoster(message.roster);
+        if (!roster) return;
+        session.mode = 'client';
+        session.localIndex = Number.isInteger(message.you) ? message.you : 1;
+        session.players = roster;
+        session.code = message.code || (this.room && this.room.code) || '';
+        session.playerConns = null;
+        session.roomPublic = !!message.public;
+        session.swordMode = message.sword === 'grid' ? 'grid' : 'free';
+        this.launchFight();
+      }
+    }
+  }
+
+  onNetError(data) {
+    if (this.starting) return;
+    closeNet();
+    this.netPhase = 'idle';
+    this.roomCode = '';
+    this.joinCode = '';
+    this.room = null;
+    this.hostRoom = null;
+    this.netError = (data && data.message) || 'Connection failed. Please try again.';
+    this.netMessage = '';
+    this.screen = 'online';
+    prepareOnline();
+    startBrowsing();
+    this.render();
+  }
+
+  onNetClosed() {
+    if (this.starting) return;
+    if (this.netPhase === 'lobby' || this.netPhase === 'joining') {
+      const joining = this.netPhase === 'joining';
+      closeNet();
+      this.netPhase = 'idle';
+      this.room = null;
+      this.hostRoom = null;
+      this.joinCode = '';
+      this.netError = joining ? 'Could not reach the room. Check the code and try again.' : 'The host left the room.';
+      this.screen = 'online';
+      prepareOnline();
+      startBrowsing();
+      this.render();
+    }
+  }
+
+  onRooms(list) {
+    this.publicRooms = Array.isArray(list) ? list : [];
+    if (this.screen !== 'online' || this.netPhase !== 'idle') return;
+    const el = this.root.querySelector('#public-rooms');
+    if (el) el.innerHTML = this.renderRoomList();
+  }
+
+  assignTeam(id, team) {
+    if (!this.hostRoom || this.netPhase !== 'lobby') return;
+    const player = this.hostRoom.players.find((p) => p.id === id);
+    if (!player) return;
+    player.team = team === 1 ? 1 : 0;
+    this.broadcastRoom();
+    haptic('tick');
+    sfx('tap');
+    this.render();
+  }
+
+  startRoomMatch() {
+    if (this.starting || !this.hostRoom || this.hostRoom.status !== 'lobby') return;
+    const players = this.hostRoom.players;
+    if (players.length < 2) return;
+    const c0 = players.filter((p) => p.team === 0).length;
+    const c1 = players.length - c0;
+    if (c0 < 1 || c1 < 1) {
+      this.showToast('Assign at least one fighter to each team.');
+      return;
+    }
+    const roster = players.map((p) => ({
+      username: p.username,
+      loadout: normalizeLoadout(p.loadout),
+      team: p.team === 1 ? 1 : 0
+    }));
+    const playerConns = {};
+    for (let i = 1; i < players.length; i++) playerConns[players[i].id] = i;
+    session.mode = 'host';
+    session.localIndex = 0;
+    session.players = roster;
+    session.code = this.hostRoom.code;
+    session.playerConns = playerConns;
+    session.roomPublic = this.hostRoom.public;
+    this.hostRoom.status = 'playing';
+    setMembers(players.slice(1).map((p) => p.id));
+    for (let i = 1; i < players.length; i++) {
+      sendTo(players[i].id, {
+        t: 'start',
+        roster: roster.map((p) => ({ username: p.username, loadout: p.loadout, team: p.team })),
+        you: i,
+        code: this.hostRoom.code,
+        public: this.hostRoom.public,
+        sword: this.hostRoom.sword === 'grid' ? 'grid' : 'free'
+      });
+    }
+    this.launchFight();
+  }
+
+  // --- launching duels ------------------------------------------------------
+
+  launchFight() {
     if (this.starting) return;
     this.starting = true;
-    this.statusText.setText('Connected! Starting…');
-    this.time.delayedCall(600, () => {
-      if (this.starting) this.launchRace();
-    });
+    this.keepNet = true;
+    session.tutorial = false;
+    session.slowmo = false;
+    session.view = this.viewPref;
+    if (session.mode === 'host' && this.hostRoom) {
+      session.swordMode = this.hostRoom.sword === 'grid' ? 'grid' : 'free';
+    } else if (session.mode !== 'client') {
+      session.swordMode = this.swordPref;
+    }
+    unlockAudio();
+    haptic('guard');
+    sfx('swing');
+    if (this.root) this.root.style.display = 'none';
+    this.scene.start('Fight');
   }
 
-  onNetError(message) {
-    this.statusText.setText(message);
-  }
-
-  goHome() {
+  startAI() {
+    if (this.starting) return;
+    this.starting = true;
+    this.keepNet = false;
     closeNet();
-    this.starting = false;
-    this.setPhase('home');
+    session.mode = 'ai';
+    session.tutorial = false;
+    session.slowmo = false;
+    session.code = '';
+    session.players = null;
+    session.localIndex = 0;
+    session.playerConns = null;
+    session.view = this.viewPref;
+    session.swordMode = this.swordPref;
+    session.p1 = { username: this.profile.username, loadout: normalizeLoadout(this.profile.loadout) };
+    session.p2 = { username: 'Computer', loadout: normalizeLoadout(CPU_LOADOUT) };
+    unlockAudio();
+    haptic('guard');
+    sfx('swing');
+    if (this.root) this.root.style.display = 'none';
+    this.scene.start('Fight');
   }
 
-  launchRace() {
-    this.inputEl.blur();
-    this.scene.launch('Hud');
-    this.scene.start('Race');
+  startSlowMo() {
+    if (this.starting) return;
+    this.starting = true;
+    this.keepNet = false;
+    closeNet();
+    session.mode = 'ai';
+    session.tutorial = false;
+    session.slowmo = true;
+    session.code = '';
+    session.players = null;
+    session.localIndex = 0;
+    session.playerConns = null;
+    session.view = this.viewPref;
+    session.swordMode = this.swordPref;
+    session.p1 = { username: this.profile.username, loadout: normalizeLoadout(this.profile.loadout) };
+    session.p2 = { username: 'Computer', loadout: normalizeLoadout(CPU_LOADOUT) };
+    unlockAudio();
+    haptic('guard');
+    sfx('swing');
+    if (this.root) this.root.style.display = 'none';
+    this.scene.start('Fight');
+  }
+
+  startTutorial() {
+    if (this.starting) return;
+    this.starting = true;
+    this.keepNet = false;
+    closeNet();
+    session.mode = 'ai';
+    session.tutorial = true;
+    session.slowmo = false;
+    session.code = '';
+    session.players = null;
+    session.localIndex = 0;
+    session.playerConns = null;
+    session.view = this.viewPref;
+    session.swordMode = this.swordPref;
+    session.p1 = { username: this.profile.username, loadout: normalizeLoadout(this.profile.loadout) };
+    session.p2 = { username: 'Training Dummy', loadout: normalizeLoadout(CPU_LOADOUT) };
+    unlockAudio();
+    haptic('guard');
+    sfx('swing');
+    if (this.root) this.root.style.display = 'none';
+    this.scene.start('Fight');
+  }
+
+  // --- clicks ---------------------------------------------------------------
+
+  onRootClick(event) {
+    const target = event.target.closest ? event.target.closest('[data-action]') : null;
+    if (!target || !this.root.contains(target)) return;
+    const action = target.dataset.action;
+    unlockAudio();
+    switch (action) {
+      case 'home':
+        this.leaveOnline();
+        this.go('home');
+        break;
+      case 'auth':
+        this.authTab = 'signin';
+        this.go('auth');
+        break;
+      case 'account':
+        this.go('account');
+        break;
+      case 'auth-tab':
+        this.authTab = target.dataset.tab === 'signup' ? 'signup' : 'signin';
+        this.formError = '';
+        this.render();
+        break;
+      case 'provider':
+        this.provider = target.dataset.provider === 'apple' ? 'apple' : 'google';
+        this.formError = '';
+        this.go('provider');
+        break;
+      case 'provider-back':
+        this.go('auth');
+        break;
+      case 'friends':
+        this.go('friends');
+        break;
+      case 'customize':
+        this.go('customize');
+        break;
+      case 'online':
+        this.openOnline();
+        break;
+      case 'back':
+        this.leaveOnline();
+        this.go(target.dataset.to || 'home');
+        break;
+      case 'start-ai':
+        this.chooseSword('ai');
+        break;
+      case 'slowmo':
+        this.chooseSword('slowmo');
+        break;
+      case 'pick-sword':
+        this.swordPref = target.dataset.sword === 'grid' ? 'grid' : 'free';
+        try {
+          localStorage.setItem('bladequad.sword', this.swordPref);
+        } catch (error) {
+          // Preference still applies to this session.
+        }
+        session.swordMode = this.swordPref;
+        if (this.pendingDuel === 'slowmo') this.startSlowMo();
+        else this.startAI();
+        break;
+      case 'room-sword':
+        if (this.hostRoom) {
+          this.hostRoom.sword = target.dataset.sword === 'grid' ? 'grid' : 'free';
+          this.broadcastRoom();
+          haptic('tick');
+          sfx('tap');
+          this.render();
+        }
+        break;
+      case 'tutorial':
+        this.startTutorial();
+        break;
+      case 'host-public':
+        this.startHosting(true);
+        break;
+      case 'host-private':
+        this.startHosting(false);
+        break;
+      case 'join-room':
+        this.startJoining(target.dataset.peer, target.dataset.label);
+        break;
+      case 'refresh-rooms':
+        refreshRooms(true);
+        haptic('tick');
+        sfx('tap');
+        break;
+      case 'assign-team':
+        this.assignTeam(target.dataset.id, Number(target.dataset.team));
+        break;
+      case 'start-room':
+        this.startRoomMatch();
+        break;
+      case 'leave-room':
+      case 'cancel-online':
+        this.leaveOnline();
+        this.openOnline();
+        break;
+      case 'copy-code':
+        this.copyRoomCode();
+        break;
+      case 'set-view':
+        this.viewPref = target.dataset.view === 'first' ? 'first' : 'third';
+        try {
+          localStorage.setItem('bladequad.view', this.viewPref);
+        } catch (error) {
+          // Preference still applies to this session.
+        }
+        session.view = this.viewPref;
+        haptic('tick');
+        sfx('tap');
+        this.render();
+        this.showToast(this.viewPref === 'first' ? 'First-person view selected.' : 'Third-person view selected.');
+        break;
+      case 'sign-out':
+        accounts.signOut();
+        this.profile = accounts.getCurrentProfile();
+        this.draftLoadout = cloneLoadout(this.profile.loadout);
+        haptic('tick');
+        sfx('tap');
+        this.go('home');
+        this.showToast('Signed out. Your account is saved for next time.');
+        break;
+      case 'remove-friend':
+        accounts.removeFriend(target.dataset.name);
+        haptic('tick');
+        sfx('tap');
+        this.render();
+        this.showToast('Friend removed.');
+        break;
+      case 'customize-save':
+        this.profile = accounts.saveLoadout(this.draftLoadout);
+        haptic('parry');
+        sfx('win');
+        this.render();
+        this.showToast('Fighter saved.');
+        break;
+      default:
+        break;
+    }
   }
 }

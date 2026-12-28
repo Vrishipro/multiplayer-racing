@@ -1,22 +1,42 @@
-// Online play over a WebRTC data channel, paired through the free PeerJS
-// signalling cloud. The room code is the peer id, so there is nothing to sign
-// up for: one player creates a room, the other types its code.
+// Online rooms over WebRTC data channels, paired through the free PeerJS
+// signalling cloud. Public rooms claim one of a small number of fixed slot
+// peers, so the room list is discovered by scanning those slots in parallel
+// and joining a listed room reuses the open connection: no extra handshake.
+// Private rooms keep a shareable 4-letter code. Room browsing and hosting
+// peers are pre-warmed when the online screen opens so buttons answer at once.
 //
-// Events on the bus: 'netReady' {code}, 'netConnected', 'netData' message,
-// 'netError' {message}, 'netClosed'.
+// Bus events: 'netReady' {code, public}, 'netConnected', 'netData' (message,
+// fromId), 'netConnOpened' {id}, 'netConnClosed' {id}, 'netClosed',
+// 'netError' {message}, 'rooms' (array of public rooms).
 
 import { bus } from './bus.js';
 
-const PREFIX = 'mr4-';
+const PREFIX = 'bq4-';
+const PUB_PREFIX = 'bq4pub-';
+const SLOT_COUNT = 6;
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export const net = {
-  role: null,
+  role: null, // 'host' | 'client' | null
+  mode: null, // 'public' | 'private'
   code: '',
-  peer: null,
-  conn: null,
-  intentional: false,
-  hostRetries: 0
+  browsePeer: null,
+  privatePeer: null,
+  privateCode: '',
+  privateReady: false,
+  hostPeer: null,
+  hostConn: null,
+  hostId: '',
+  conns: new Map(), // host: remote id -> DataConnection
+  pubConns: new Map(), // browse: slot peer id -> { conn, room, timer }
+  rooms: new Map(), // browse: slot peer id -> room info
+  slotRetry: new Map(), // browse: slot peer id -> next retry timestamp
+  browsing: false,
+  refreshTimer: null,
+  joining: null,
+  privateWaiters: [],
+  sessionToken: 0,
+  intentional: false
 };
 
 function randomCode() {
@@ -25,6 +45,12 @@ function randomCode() {
   let code = '';
   for (const b of bytes) code += CODE_CHARS[b % CODE_CHARS.length];
   return code;
+}
+
+function randomId(prefix) {
+  let s = '';
+  for (let i = 0; i < 8; i++) s += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)].toLowerCase();
+  return prefix + s;
 }
 
 function describe(error) {
@@ -43,118 +69,493 @@ function describe(error) {
   }
 }
 
-function fail(error) {
-  bus.emit('netError', { message: describe(error) });
-}
-
-function onRemoteGone() {
-  if (net.intentional) return;
-  net.conn = null;
-  bus.emit('netClosed');
-}
-
-function bindConn(conn) {
-  net.conn = conn;
-  conn.on('data', (data) => bus.emit('netData', data));
-  conn.on('close', onRemoteGone);
-  conn.on('error', onRemoteGone);
-}
-
-export function hostRoom() {
-  closeNet();
-  if (typeof Peer === 'undefined') {
-    fail({ type: 'unavailable' });
-    return;
+function closeConn(conn) {
+  if (!conn) return;
+  try {
+    conn.removeAllListeners();
+  } catch (error) {
+    // ignore
   }
-  net.role = 'host';
-  net.code = randomCode();
-  openHost();
+  try {
+    conn.close();
+  } catch (error) {
+    // already closed
+  }
 }
 
-function openHost() {
-  const peer = new Peer(PREFIX + net.code, { debug: 1 });
-  net.peer = peer;
+function destroyPeer(peer) {
+  if (!peer) return;
+  try {
+    peer.removeAllListeners();
+  } catch (error) {
+    // ignore
+  }
+  try {
+    peer.destroy();
+  } catch (error) {
+    // already destroyed
+  }
+}
 
-  peer.on('open', () => bus.emit('netReady', { code: net.code }));
+function emitRooms() {
+  const list = [];
+  for (const [slotId, room] of net.rooms) {
+    const num = Number(slotId.slice(PUB_PREFIX.length)) || 0;
+    list.push({ ...room, peerId: slotId, slot: num });
+  }
+  list.sort((a, b) => (a.slot || 0) - (b.slot || 0));
+  bus.emit('rooms', list);
+}
 
-  peer.on('connection', (conn) => {
-    if (net.conn) {
-      conn.close();
+// --- peer setup -------------------------------------------------------------
+
+function ensureBrowsePeer() {
+  if (net.browsePeer && !net.browsePeer.destroyed) return net.browsePeer;
+  const peer = new Peer(randomId('bq4u-'), { debug: 1 });
+  net.browsePeer = peer;
+  peer.on('error', (err) => {
+    if (err && err.type === 'peer-unavailable') {
+      const msg = String(err.message || '');
+      if (net.joining && msg.includes(net.joining)) {
+        net.joining = null;
+        bus.emit('netError', { message: 'No room found with that code.' });
+        return;
+      }
+      for (const slotId of [...net.pubConns.keys()]) {
+        if (msg.includes(slotId)) dropSlot(slotId);
+      }
       return;
     }
-    bindConn(conn);
-    if (conn.open) bus.emit('netConnected');
-    else conn.on('open', () => bus.emit('netConnected'));
-  });
-
-  peer.on('error', (error) => {
-    if (error.type === 'unavailable-id' && net.hostRetries < 3) {
-      net.hostRetries++;
-      net.code = randomCode();
-      peer.destroy();
-      openHost();
-      return;
+    if (net.role === 'client') {
+      bus.emit('netError', { message: describe(err) });
     }
-    fail(error);
   });
+  return peer;
 }
 
-export function joinRoom(code) {
-  closeNet();
-  if (typeof Peer === 'undefined') {
-    fail({ type: 'unavailable' });
-    return;
+function ensurePrivatePeer() {
+  if (net.privatePeer && net.privatePeer.destroyed) {
+    net.privatePeer = null;
+    net.privateReady = false;
   }
-  net.role = 'client';
-  net.code = code;
-
-  const peer = new Peer({ debug: 1 });
-  net.peer = peer;
-
+  if (net.privatePeer) {
+    if (net.privatePeer.disconnected) {
+      destroyPeer(net.privatePeer);
+      net.privatePeer = null;
+      net.privateReady = false;
+    } else {
+      return;
+    }
+  }
+  net.privateCode = randomCode();
+  net.privateReady = false;
+  const peer = new Peer(PREFIX + net.privateCode, { debug: 1 });
+  peer._roomCode = net.privateCode;
+  net.privatePeer = peer;
   peer.on('open', () => {
-    const conn = peer.connect(PREFIX + code, { reliable: true });
-    bindConn(conn);
-    if (conn.open) bus.emit('netConnected');
-    else conn.on('open', () => bus.emit('netConnected'));
+    if (net.privatePeer !== peer) return;
+    net.privateReady = true;
+    if (net.role === 'host') return;
+    const waiters = net.privateWaiters.splice(0);
+    for (const fn of waiters) fn(peer);
   });
-
-  peer.on('error', fail);
+  peer.on('error', (err) => {
+    if (net.privatePeer !== peer) return;
+    if (err && err.type === 'unavailable-id') {
+      destroyPeer(peer);
+      net.privatePeer = null;
+      net.privateReady = false;
+      if (net.role !== 'host' && net.role !== 'client') ensurePrivatePeer();
+      return;
+    }
+    if (net.role === 'host' && net.hostPeer === peer) {
+      bus.emit('netError', { message: describe(err) });
+      return;
+    }
+    if (net.privateWaiters.length) {
+      net.privateWaiters = [];
+      destroyPeer(peer);
+      net.privatePeer = null;
+      net.privateReady = false;
+      bus.emit('netError', { message: describe(err) });
+    }
+  });
 }
+
+/// Warms the peers so browsing, hosting and joining answer immediately.
+export function prepareOnline() {
+  net.intentional = false;
+  ensureBrowsePeer();
+  ensurePrivatePeer();
+}
+
+// --- public room browser ----------------------------------------------------
+
+function dropSlot(slotId) {
+  const entry = net.pubConns.get(slotId);
+  if (!entry) return;
+  if (entry.timer) clearTimeout(entry.timer);
+  net.pubConns.delete(slotId);
+  if (net.hostConn !== entry.conn) closeConn(entry.conn);
+  net.slotRetry.set(slotId, Date.now() + 7000);
+  if (net.rooms.delete(slotId)) emitRooms();
+}
+
+function connectSlot(slotId, peer) {
+  let conn;
+  try {
+    conn = peer.connect(slotId, { reliable: true });
+  } catch (error) {
+    return;
+  }
+  if (!conn) return;
+  const entry = { conn, room: null, timer: null };
+  net.pubConns.set(slotId, entry);
+  entry.timer = setTimeout(() => {
+    if (entry.room === null) dropSlot(slotId);
+  }, 3200);
+  conn.on('data', (data) => {
+    if (net.hostConn === conn) return;
+    if (data && data.t === 'room' && data.room) {
+      if (entry.timer) {
+        clearTimeout(entry.timer);
+        entry.timer = null;
+      }
+      entry.room = data.room;
+      net.rooms.set(slotId, data.room);
+      emitRooms();
+    }
+  });
+  conn.on('open', () => {
+    try {
+      conn.send({ t: 'dir' });
+    } catch (error) {
+      // ignore
+    }
+  });
+  const cleanup = () => {
+    if (net.hostConn === conn) return;
+    dropSlot(slotId);
+  };
+  conn.on('close', cleanup);
+  conn.on('error', cleanup);
+}
+
+export function refreshRooms(force = false) {
+  if (net.role === 'host' || net.role === 'client') return;
+  const peer = ensureBrowsePeer();
+  const now = Date.now();
+  for (let slot = 1; slot <= SLOT_COUNT; slot++) {
+    const slotId = PUB_PREFIX + slot;
+    const entry = net.pubConns.get(slotId);
+    if (entry && entry.conn) {
+      if (entry.conn.open && !entry.room) {
+        try {
+          entry.conn.send({ t: 'dir' });
+        } catch (error) {
+          // ignore
+        }
+      }
+      continue;
+    }
+    if (!force && (net.slotRetry.get(slotId) || 0) > now) continue;
+    net.slotRetry.delete(slotId);
+    connectSlot(slotId, peer);
+  }
+}
+
+export function startBrowsing() {
+  prepareOnline();
+  net.browsing = true;
+  net.slotRetry.clear();
+  refreshRooms(true);
+  if (!net.refreshTimer) {
+    net.refreshTimer = setInterval(() => {
+      if (net.browsing && net.role !== 'host' && net.role !== 'client') refreshRooms();
+    }, 2500);
+  }
+}
+
+export function stopBrowsing() {
+  net.browsing = false;
+  if (net.refreshTimer) {
+    clearInterval(net.refreshTimer);
+    net.refreshTimer = null;
+  }
+  for (const [slotId, entry] of [...net.pubConns]) {
+    if (entry.timer) clearTimeout(entry.timer);
+    const keep = entry.conn && entry.conn === net.hostConn;
+    if (!keep) closeConn(entry.conn);
+    net.pubConns.delete(slotId);
+  }
+  net.rooms.clear();
+  net.slotRetry.clear();
+  emitRooms();
+}
+
+// --- hosting ----------------------------------------------------------------
+
+function bindHostPeer(peer) {
+  peer.on('connection', (conn) => onHostConnection(conn));
+  peer.on('error', (err) => {
+    if (net.role !== 'host' || net.hostPeer !== peer) return;
+    if (err && (err.type === 'unavailable-id' || err.type === 'peer-unavailable')) return;
+    bus.emit('netError', { message: describe(err) });
+  });
+}
+
+function onHostConnection(conn) {
+  if (net.role !== 'host' || !conn) return;
+  const id = conn.peer || randomId('p');
+  const old = net.conns.get(id);
+  if (old && old !== conn) {
+    net.conns.delete(id);
+    closeConn(old);
+  }
+  net.conns.set(id, conn);
+  conn.on('data', (data) => {
+    bus.emit('netData', data, id);
+  });
+  const announce = () => bus.emit('netConnOpened', { id });
+  if (conn.open) announce();
+  else conn.on('open', announce);
+  const gone = () => {
+    if (net.conns.get(id) === conn) {
+      net.conns.delete(id);
+      bus.emit('netConnClosed', { id });
+    }
+  };
+  conn.on('close', gone);
+  conn.on('error', gone);
+}
+
+function claimSlot(slot) {
+  return new Promise((resolve) => {
+    const peer = new Peer(PUB_PREFIX + slot, { debug: 1 });
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      peer.off('open', onOpen);
+      peer.off('error', onError);
+      resolve(value);
+    };
+    const onOpen = () => finish({ peer, slot });
+    const onError = (err) => {
+      destroyPeer(peer);
+      if (err && err.type === 'network') finish({ error: err });
+      else finish(null);
+    };
+    peer.on('open', onOpen);
+    peer.on('error', onError);
+  });
+}
+
+export async function hostRoom(isPublic) {
+  if (net.role === 'host') return;
+  if (typeof Peer === 'undefined') {
+    bus.emit('netError', { message: describe({ type: 'unavailable' }) });
+    return;
+  }
+  stopBrowsing();
+  const token = net.sessionToken;
+
+  if (!isPublic) {
+    ensurePrivatePeer();
+    const begin = (peer) => {
+      if (net.role === 'host' || !peer) return;
+      net.role = 'host';
+      net.mode = 'private';
+      net.code = peer._roomCode || net.privateCode;
+      net.hostPeer = peer;
+      net.conns.clear();
+      bindHostPeer(peer);
+      bus.emit('netReady', { code: net.code, public: false });
+    };
+    if (net.privateReady && net.privatePeer) {
+      begin(net.privatePeer);
+    } else {
+      net.privateWaiters.push(begin);
+    }
+    return;
+  }
+
+  for (let slot = 1; slot <= SLOT_COUNT; slot++) {
+    const result = await claimSlot(slot);
+    if (token !== net.sessionToken) {
+      if (result && result.peer) destroyPeer(result.peer);
+      return;
+    }
+    if (!result) continue;
+    if (result.error) {
+      bus.emit('netError', { message: describe(result.error) });
+      return;
+    }
+    const peer = result.peer;
+    net.role = 'host';
+    net.mode = 'public';
+    net.code = 'PUB' + result.slot;
+    net.hostPeer = peer;
+    net.conns.clear();
+    bindHostPeer(peer);
+    bus.emit('netReady', { code: net.code, public: true });
+    return;
+  }
+  bus.emit('netError', { message: 'All public rooms are busy right now. Try again or open a private room.' });
+}
+
+// --- joining ----------------------------------------------------------------
+
+function bindClientConn(conn, peerId, profile) {
+  const sendJoin = () => {
+    try {
+      conn.send({ t: 'join', profile });
+    } catch (error) {
+      // PeerJS buffers until the channel is open.
+    }
+    if (net.hostConn === conn) {
+      net.joining = null;
+      bus.emit('netConnected');
+    }
+  };
+  conn.on('data', (data) => {
+    if (net.hostConn === conn) bus.emit('netData', data, null);
+  });
+  if (conn.open) {
+    sendJoin();
+  } else {
+    conn.on('open', sendJoin);
+  }
+  conn.on('close', () => {
+    if (net.hostConn === conn) {
+      net.hostConn = null;
+      bus.emit('netConnClosed', { id: peerId });
+      bus.emit('netClosed');
+    }
+  });
+  conn.on('error', () => {});
+}
+
+export function joinRoom(target, profile) {
+  if (typeof Peer === 'undefined') {
+    bus.emit('netError', { message: describe({ type: 'unavailable' }) });
+    return;
+  }
+  prepareOnline();
+  const raw = String(target || '').trim();
+  const directPeer = raw.startsWith(PUB_PREFIX);
+  const clean = directPeer ? raw : raw.toUpperCase();
+  const isPubCode = /^PUB[1-9]$/.test(clean);
+  const peerId = directPeer ? clean : isPubCode ? PUB_PREFIX + clean.slice(3) : PREFIX + clean;
+
+  const existing = net.pubConns.get(peerId);
+  const reuse = existing && existing.conn && existing.conn.open ? existing.conn : null;
+  if (reuse) net.hostConn = reuse;
+  stopBrowsing();
+  if (!reuse) net.hostConn = null;
+
+  net.role = 'client';
+  net.mode = isPubCode || directPeer ? 'public' : 'private';
+  net.joining = peerId;
+  net.code = isPubCode ? clean : directPeer ? 'PUB' + clean.slice(PUB_PREFIX.length) : clean.slice(PREFIX.length);
+
+  let conn = reuse;
+  if (!conn) {
+    const peer = ensureBrowsePeer();
+    try {
+      conn = peer.connect(peerId, { reliable: true });
+    } catch (error) {
+      conn = null;
+    }
+  }
+  if (!conn) {
+    net.role = null;
+    net.joining = null;
+    bus.emit('netError', { message: 'Could not open a connection.' });
+    return;
+  }
+  net.hostConn = conn;
+  bindClientConn(conn, peerId, profile);
+}
+
+// --- messaging --------------------------------------------------------------
 
 export function send(message) {
-  if (net.conn && net.conn.open) {
+  const conn = net.hostConn;
+  if (conn && conn.open) {
     try {
-      net.conn.send(message);
+      conn.send(message);
     } catch (error) {
       // A message dropped on a closing channel is fine; the next one wins.
     }
   }
 }
 
+export function sendTo(id, message) {
+  const conn = net.conns.get(id);
+  if (conn && conn.open) {
+    try {
+      conn.send(message);
+    } catch (error) {
+      // ignore
+    }
+  }
+}
+
+export function broadcast(message) {
+  for (const conn of [...net.conns.values()]) {
+    if (conn && conn.open) {
+      try {
+        conn.send(message);
+      } catch (error) {
+        // ignore
+      }
+    }
+  }
+}
+
+/// Host: keeps only the given connections (the match players) and closes the rest.
+export function setMembers(ids) {
+  const keep = new Set(ids || []);
+  for (const [id, conn] of [...net.conns]) {
+    if (!keep.has(id)) {
+      net.conns.delete(id);
+      closeConn(conn);
+    }
+  }
+}
+
+export function connectionIds() {
+  return [...net.conns.keys()];
+}
+
 export function closeNet() {
   net.intentional = true;
-  if (net.conn) {
-    net.conn.removeAllListeners();
-    try {
-      net.conn.close();
-    } catch (error) {
-      // already closed
-    }
-  }
-  if (net.peer) {
-    net.peer.removeAllListeners();
-    try {
-      net.peer.destroy();
-    } catch (error) {
-      // already destroyed
-    }
-  }
-  net.conn = null;
-  net.peer = null;
+  net.sessionToken++;
+  const hostConn = net.hostConn;
+  net.hostConn = null;
+  stopBrowsing();
+  closeConn(hostConn);
+  for (const conn of net.conns.values()) closeConn(conn);
+  net.conns.clear();
+  const hostPeer = net.hostPeer;
+  net.hostPeer = null;
+  if (hostPeer) destroyPeer(hostPeer);
+  if (net.privatePeer && net.privatePeer !== hostPeer) destroyPeer(net.privatePeer);
+  net.privatePeer = null;
+  net.privateReady = false;
+  if (net.browsePeer) destroyPeer(net.browsePeer);
+  net.browsePeer = null;
   net.role = null;
+  net.mode = null;
   net.code = '';
-  net.hostRetries = 0;
-  // Let the destroyed objects' own events pass, then listen again.
+  net.hostId = '';
+  net.joining = null;
+  net.privateWaiters = [];
+  net.pubConns.clear();
+  net.rooms.clear();
+  net.slotRetry.clear();
+  emitRooms();
   setTimeout(() => {
     net.intentional = false;
   }, 0);

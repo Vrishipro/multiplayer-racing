@@ -1,15 +1,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<title>Multiplayer Racing</title>
+<title>Blade Quadrants — Cyber Arena</title>
 <link rel="icon" href="assets/icon.png">
 <link rel="stylesheet" href="styles/main.css">
 
 <div id="stage"></div>
+<div id="ui-root"></div>
 
 <!-- Phaser is a classic script, not a module: it defines the global `Phaser`.
      Classic scripts run before module scripts, which are deferred, so main.js
      can rely on `Phaser` already existing without importing anything. -->
 <script src="vendor/phaser.min.js"></script>
-<!-- PeerJS (MIT) gives online play a free signalling channel for WebRTC. -->
+<!-- PeerJS (MIT) gives online duels a free signalling channel for WebRTC. -->
 <script src="lib/peerjs.min.js"></script>
 <script type="module" src="src/main.js"></script>

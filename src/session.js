@@ -1,8 +1,55 @@
-// Which match is being played and which side of it this device is:
-// 'local' (two players on one screen), 'host' (runs the race online) or
-// 'client' (mirrors the host's race).
+// Which duel is being played, who is on each side, and which fighter index
+// this device controls.
+//
+// mode: 'ai'     — player (index 0) versus the computer (index 1)
+//       'host'   — player (index 0) runs the duel, guest is index 1
+//       'client' — player (index 1) mirrors the host, who is index 0
+//
+// tutorial turns an 'ai' duel into a guided training drill with an endless,
+// passive dummy. slowmo plays an 'ai' duel at a fraction of real-time speed.
+//
+// Online team rooms: ordered roster [{username, loadout, team}] with the host
+// at index 0, which fighter this device controls, and the host's map of each
+// connection to its fighter index.
+//
+// p1 and p2 are public duel profiles: { username, loadout }.
 
 export const session = {
-  mode: 'local',
-  code: ''
+  mode: 'ai',
+  code: '',
+  p1: null,
+  p2: null,
+  tutorial: false,
+  slowmo: false,
+  // Sword fighting style for the next duel: 'free' (the sword follows the
+  // cursor) or 'grid' (the original four-quadrant lane duel).
+  swordMode: 'free',
+  // Preferred camera for the next duel: 'third' (Fortnite-like chase) or 'first'.
+  view: 'third',
+  players: null,
+  localIndex: 0,
+  playerConns: null,
+  roomPublic: false
 };
+
+export function localIndex() {
+  if (session.mode === 'client') {
+    return Number.isInteger(session.localIndex) ? session.localIndex : 1;
+  }
+  return 0;
+}
+
+export function resetSession() {
+  session.mode = 'ai';
+  session.code = '';
+  session.p1 = null;
+  session.p2 = null;
+  session.tutorial = false;
+  session.slowmo = false;
+  session.swordMode = 'free';
+  session.view = 'third';
+  session.players = null;
+  session.localIndex = 0;
+  session.playerConns = null;
+  session.roomPublic = false;
+}
