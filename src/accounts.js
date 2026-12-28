@@ -7,8 +7,8 @@
 // to any device. The local account store then acts as the offline cache.
 // Google and Apple sign-in link the cloud session to a provider identity.
 
-import { DEFAULT_LOADOUT, normalizeLoadout, cloneLoadout } from './art.js?v=20261231h';
-import * as cloud from './cloud.js?v=20261231h';
+import { DEFAULT_LOADOUT, normalizeLoadout, cloneLoadout } from './art.js?v=20261231i';
+import * as cloud from './cloud.js?v=20261231i';
 
 const STORE_KEY = 'bladequad.accounts.v2';
 const SESSION_KEY = 'bladequad.session.v2';

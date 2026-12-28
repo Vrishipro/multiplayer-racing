@@ -7,8 +7,8 @@
 // Until these are filled in, the game falls back to accounts stored on each
 // device, and the owner can try a project from the in-game cloud setup screen.
 
-export const CLOUD_URL = '';
-export const CLOUD_ANON_KEY = '';
+export const CLOUD_URL = 'https://wuystjzbxawzwalxbunt.supabase.co';
+export const CLOUD_ANON_KEY = 'sb_publishable_biuFLB7KkCCq73arpFHh7A_1oq9L-bo';
 
 export function cloudUrl() {
   return typeof CLOUD_URL === 'string' ? CLOUD_URL.trim().replace(/\/+$/, '') : '';
