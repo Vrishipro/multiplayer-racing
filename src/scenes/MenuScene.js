@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20261230b';
-import { bus } from '../bus.js?v=20261230b';
+import { session } from '../session.js?v=20261230c';
+import { bus } from '../bus.js?v=20261230c';
 import {
   prepareOnline,
   startBrowsing,
@@ -14,8 +14,8 @@ import {
   sendTo,
   broadcast,
   setMembers
-} from '../net.js?v=20261230b';
-import { iconDataURI } from '../icons.js?v=20261230b';
+} from '../net.js?v=20261230c';
+import { iconDataURI } from '../icons.js?v=20261230c';
 import {
   ARMORS,
   TRIMS,
@@ -24,18 +24,19 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20261230b';
-import { drawKnightPreview } from '../engine3d.js?v=20261230b';
-import * as accounts from '../accounts.js?v=20261230b';
-import { haptic } from '../haptics.js?v=20261230b';
-import { sfx, unlockAudio } from '../sfx.js?v=20261230b';
+} from '../art.js?v=20261230c';
+import { drawKnightPreview } from '../engine3d.js?v=20261230c';
+import * as accounts from '../accounts.js?v=20261230c';
+import { haptic } from '../haptics.js?v=20261230c';
+import { sfx, unlockAudio } from '../sfx.js?v=20261230c';
 import {
   mountGoogleButton,
   onGoogleCredential,
   signInWithApple,
   googleSignInReady,
   appleSignInReady
-} from '../oauth.js?v=20261230b';
+} from '../oauth.js?v=20261230c';
+import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261230c';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
@@ -316,6 +317,8 @@ export class MenuScene extends Phaser.Scene {
           });
         }
       } else {
+        const setup = this.root.querySelector('#provider-setup');
+        if (setup) setup.addEventListener('submit', (event) => this.submitProviderSetup(event));
         const form = this.root.querySelector('#provider-form');
         if (form) form.addEventListener('submit', (event) => this.submitProvider(event));
       }
@@ -567,25 +570,57 @@ export class MenuScene extends Phaser.Scene {
         </section>
       `;
     }
-    // A provider without credentials yet falls back to the on-device form.
+    // No provider ID on file yet: let the player paste one in, or use the
+    // name-only sign-in for now.
+    const origin = typeof location !== 'undefined' ? location.origin : '';
+    const setupHelp =
+      provider === 'google'
+        ? `In Google Cloud Console open APIs &amp; Services → Credentials → Create credentials → OAuth client ID → Web application. Add <b>${esc(origin)}</b> under Authorized JavaScript origins, then paste the client ID here.`
+        : 'In the Apple Developer portal open Certificates, Identifiers &amp; Profiles → Identifiers → Services IDs, enable Sign in with Apple and add this site\'s domain, then paste the Services ID here.';
     return `
       <section class="menu-card narrow">
         <button class="link-back" data-action="provider-back">${icon('chevron-left', '#e9e6ff', 18)} Back</button>
         <div class="provider-head">
           <div class="provider-mark ${provider}">${provider === 'google' ? '<span class="g-badge big">G</span>' : icon('apple', '#ffffff', 32)}</div>
           <h2>Continue with ${label}</h2>
-          <p class="muted">Link your ${label} identity to a saved fighter on this device. No password to remember — your look, friends and record stay here.</p>
+          <p class="muted">${label} sign-in is not set up on this site yet. Paste its ID once and ${label}'s own sign-in button appears.</p>
         </div>
+        <form id="provider-setup" class="form" novalidate>
+          <label>${provider === 'google' ? 'Google OAuth client ID' : 'Apple Services ID'}
+            <input name="clientId" type="text" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="${provider === 'google' ? '123456-abc.apps.googleusercontent.com' : 'com.example.bladequadrants.web'}">
+          </label>
+          <div class="form-error" id="setup-error" role="alert"></div>
+          <button class="btn btn-cyan btn-full" type="submit">Turn on ${label} sign-in</button>
+        </form>
+        <p class="fineprint">${icon('info', '#9aa0ad', 13)} ${setupHelp}</p>
+        <div class="divider"><span>or sign in with a name for now</span></div>
         <form id="provider-form" class="form" novalidate>
           <label>${label} email or account name
             <input name="email" type="text" autocapitalize="none" autocomplete="email" spellcheck="false" placeholder="${provider === 'google' ? 'you@gmail.com' : 'you@icloud.com'}">
           </label>
           <div class="form-error" id="form-error" role="alert">${esc(this.formError)}</div>
-          <button class="btn btn-cyan btn-full" type="submit">Continue with ${label}</button>
+          <button class="btn btn-ghost btn-full" type="submit">Continue with ${label}</button>
         </form>
-        <p class="fineprint">${icon('info', '#9aa0ad', 13)} ${label} sign-in is not configured yet, so this device links the name you type. Real ${label} sign-in turns on as soon as a client ID is added to the game's sign-in settings.</p>
       </section>
     `;
+  }
+
+  /// Saves a pasted provider ID on this device and turns its real sign-in on.
+  submitProviderSetup(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const value = (form.elements.clientId?.value || '').trim();
+    const errorEl = form.querySelector('#setup-error');
+    const provider = this.provider === 'apple' ? 'apple' : 'google';
+    const result = provider === 'apple' ? saveAppleServicesId(value) : saveGoogleClientId(value);
+    if (!result.ok) {
+      if (errorEl) errorEl.textContent = result.error;
+      return;
+    }
+    haptic('tick');
+    sfx('tap');
+    this.formError = '';
+    this.render();
   }
 
   /// Registers or signs back in with a real Google or Apple account.

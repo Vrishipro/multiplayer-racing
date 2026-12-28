@@ -3,8 +3,8 @@
 // the same colour loadouts the customization screen edits. Polygons are
 // depth-sorted and painted into a Phaser Graphics object each frame.
 
-import { ARMORS, TRIMS, CAPES, GLOWS, BLADES, normalizeLoadout } from './art.js?v=20261230b';
-import { ARENA_RADIUS, OBSTACLES } from './arena.js?v=20261230b';
+import { ARMORS, TRIMS, CAPES, GLOWS, BLADES, normalizeLoadout } from './art.js?v=20261230c';
+import { ARENA_RADIUS, OBSTACLES } from './arena.js?v=20261230c';
 
 export const FLOOR_Y = 0.34;
 const TAU = Math.PI * 2;

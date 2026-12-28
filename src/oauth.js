@@ -7,12 +7,12 @@
 // uploaded anywhere.
 
 import {
-  GOOGLE_CLIENT_ID,
-  APPLE_SERVICES_ID,
+  googleClientId,
+  appleServicesId,
   APPLE_REDIRECT_URI,
   googleSignInReady,
   appleSignInReady
-} from './auth-config.js?v=20261230b';
+} from './auth-config.js?v=20261230c';
 
 const GOOGLE_SRC = 'https://accounts.google.com/gsi/client';
 const APPLE_SRC = 'https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js';
@@ -63,6 +63,7 @@ export function decodeJwt(token) {
 }
 
 let googleInitialized = false;
+let googleInitId = '';
 let googleHandler = null;
 
 /// Registers the callback that receives the Google account's claims.
@@ -73,12 +74,13 @@ export function onGoogleCredential(fn) {
 /// Draws Google's official "Continue with Google" button inside `container`.
 export async function mountGoogleButton(container) {
   if (!googleSignInReady() || !container) return false;
+  const clientId = googleClientId();
   await loadScript(GOOGLE_SRC, 'google-gsi-client');
   const gsi = window.google && window.google.accounts && window.google.accounts.id;
   if (!gsi) return false;
-  if (!googleInitialized) {
+  if (!googleInitialized || googleInitId !== clientId) {
     gsi.initialize({
-      client_id: GOOGLE_CLIENT_ID.trim(),
+      client_id: clientId,
       ux_mode: 'popup',
       auto_select: false,
       cancel_on_tap_outside: true,
@@ -88,6 +90,7 @@ export async function mountGoogleButton(container) {
       }
     });
     googleInitialized = true;
+    googleInitId = clientId;
   }
   container.innerHTML = '';
   gsi.renderButton(container, {
@@ -109,7 +112,7 @@ export async function signInWithApple() {
   const apple = window.AppleID;
   if (!apple || !apple.auth) return { ok: false, error: 'Could not load Apple sign-in.' };
   apple.auth.init({
-    clientId: APPLE_SERVICES_ID.trim(),
+    clientId: appleServicesId(),
     scope: 'name email',
     redirectURI: APPLE_REDIRECT_URI,
     usePopup: true
