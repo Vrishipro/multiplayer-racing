@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20261230c';
-import { bus } from '../bus.js?v=20261230c';
+import { session } from '../session.js?v=20261230d';
+import { bus } from '../bus.js?v=20261230d';
 import {
   prepareOnline,
   startBrowsing,
@@ -14,8 +14,8 @@ import {
   sendTo,
   broadcast,
   setMembers
-} from '../net.js?v=20261230c';
-import { iconDataURI } from '../icons.js?v=20261230c';
+} from '../net.js?v=20261230d';
+import { iconDataURI } from '../icons.js?v=20261230d';
 import {
   ARMORS,
   TRIMS,
@@ -24,19 +24,19 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20261230c';
-import { drawKnightPreview } from '../engine3d.js?v=20261230c';
-import * as accounts from '../accounts.js?v=20261230c';
-import { haptic } from '../haptics.js?v=20261230c';
-import { sfx, unlockAudio } from '../sfx.js?v=20261230c';
+} from '../art.js?v=20261230d';
+import { drawKnightPreview } from '../engine3d.js?v=20261230d';
+import * as accounts from '../accounts.js?v=20261230d';
+import { haptic } from '../haptics.js?v=20261230d';
+import { sfx, unlockAudio } from '../sfx.js?v=20261230d';
 import {
   mountGoogleButton,
   onGoogleCredential,
   signInWithApple,
   googleSignInReady,
   appleSignInReady
-} from '../oauth.js?v=20261230c';
-import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261230c';
+} from '../oauth.js?v=20261230d';
+import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261230d';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
@@ -493,11 +493,6 @@ export class MenuScene extends Phaser.Scene {
           <div class="form-error" id="form-error" role="alert">${esc(this.formError)}</div>
           <button class="btn btn-cyan btn-full" type="submit">${signup ? 'Create Account' : 'Sign In'}</button>
         </form>
-        <div class="divider"><span>or continue with</span></div>
-        <div class="oauth-row">
-          <button class="btn oauth google" data-action="provider" data-provider="google" type="button"><span class="g-badge">G</span> Google</button>
-          <button class="btn oauth apple" data-action="provider" data-provider="apple" type="button">${icon('apple', '#ffffff', 18)} Apple</button>
-        </div>
         <p class="fineprint">${icon('lock', '#9aa0ad', 13)} Accounts, friends and records are stored on this device. Passwords are salted and hashed.</p>
       </section>
     `;
