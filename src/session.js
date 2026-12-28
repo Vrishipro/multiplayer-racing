@@ -6,7 +6,8 @@
 //       'client' — player (index 1) mirrors the host, who is index 0
 //
 // tutorial turns an 'ai' duel into a guided training drill with an endless,
-// passive dummy. slowmo plays an 'ai' duel at a fraction of real-time speed.
+// passive dummy. slowmo plays the duel at a fraction of real-time speed —
+// solo against the computer, or in an online room when the host turns it on.
 //
 // Online team rooms: ordered roster [{username, loadout, team}] with the host
 // at index 0, which fighter this device controls, and the host's map of each

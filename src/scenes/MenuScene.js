@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20261231b';
-import { bus } from '../bus.js?v=20261231b';
+import { session } from '../session.js?v=20261231c';
+import { bus } from '../bus.js?v=20261231c';
 import {
   prepareOnline,
   startBrowsing,
@@ -14,8 +14,8 @@ import {
   sendTo,
   broadcast,
   setMembers
-} from '../net.js?v=20261231b';
-import { iconDataURI } from '../icons.js?v=20261231b';
+} from '../net.js?v=20261231c';
+import { iconDataURI } from '../icons.js?v=20261231c';
 import {
   ARMORS,
   TRIMS,
@@ -24,20 +24,20 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20261231b';
-import { drawKnightPreview } from '../engine3d.js?v=20261231b';
-import * as accounts from '../accounts.js?v=20261231b';
-import { haptic } from '../haptics.js?v=20261231b';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231b';
+} from '../art.js?v=20261231c';
+import { drawKnightPreview } from '../engine3d.js?v=20261231c';
+import * as accounts from '../accounts.js?v=20261231c';
+import { haptic } from '../haptics.js?v=20261231c';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231c';
 import {
   mountGoogleButton,
   onGoogleCredential,
   signInWithApple,
   googleSignInReady,
   appleSignInReady
-} from '../oauth.js?v=20261231b';
-import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231b';
-import { omegaUnlocked } from '../omega.js?v=20261231b';
+} from '../oauth.js?v=20261231c';
+import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231c';
+import { omegaUnlocked } from '../omega.js?v=20261231c';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
@@ -1001,7 +1001,9 @@ export class MenuScene extends Phaser.Scene {
         return `<div class="room-row">
           <span class="room-main">
             <b>${esc(r.hostName || 'Host')}'s room</b>
-            <small><i class="team-dot orange"></i>${c0} Orange · <i class="team-dot white"></i>${c1} White</small>
+            <small><i class="team-dot orange"></i>${c0} Orange · <i class="team-dot white"></i>${c1} White${
+              r.slowmo ? ' · Slow-Mo' : ''
+            }${r.sword === 'grid' ? ' · Grid Sword' : ''}</small>
           </span>
           ${
             full
@@ -1075,10 +1077,15 @@ export class MenuScene extends Phaser.Scene {
           <button class="view-btn ${room.sword === 'grid' ? '' : 'active'}" data-action="room-sword" data-sword="free" ${isHost ? '' : 'disabled'}>Free Sword</button>
           <button class="view-btn ${room.sword === 'grid' ? 'active' : ''}" data-action="room-sword" data-sword="grid" ${isHost ? '' : 'disabled'}>Grid Sword</button>
         </div>
+        <div class="view-select">
+          <span class="view-label">${icon('hourglass', '#9fe8ff', 15)} Slow-Mo</span>
+          <button class="view-btn ${room.slowmo ? '' : 'active'}" data-action="room-slowmo" data-slowmo="0" ${isHost ? '' : 'disabled'}>Off</button>
+          <button class="view-btn ${room.slowmo ? 'active' : ''}" data-action="room-slowmo" data-slowmo="1" ${isHost ? '' : 'disabled'}>On</button>
+        </div>
         <div class="hint-box">${icon('shield', '#9fe8ff', 16)}<span><b>Orange</b> and <b>White</b> are the two teams. ${
           isHost
-            ? 'Tap a team colour beside a fighter to move them, and pick how the blades fight above.'
-            : 'The host decides who fights on each team and how the blades fight.'
+            ? 'Tap a team colour beside a fighter to move them, and pick the sword style or slow motion above.'
+            : 'The host decides the teams, the sword style and whether the duel runs in slow motion.'
         }</span></div>
         ${
           isHost
@@ -1162,6 +1169,7 @@ export class MenuScene extends Phaser.Scene {
       hostName: r.hostName,
       status: r.status,
       sword: r.sword === 'grid' ? 'grid' : 'free',
+      slowmo: !!r.slowmo,
       players: r.players.map((p) => ({ username: p.username, team: p.team, host: p.id === 'host' }))
     };
   }
@@ -1181,6 +1189,7 @@ export class MenuScene extends Phaser.Scene {
       hostName: this.profile.username,
       status: 'lobby',
       sword: this.swordPref === 'grid' ? 'grid' : 'free',
+      slowmo: false,
       players: [
         {
           id: 'host',
@@ -1307,6 +1316,7 @@ export class MenuScene extends Phaser.Scene {
         session.playerConns = null;
         session.roomPublic = !!message.public;
         session.swordMode = message.sword === 'grid' ? 'grid' : 'free';
+        session.slowmo = !!message.slowmo;
         this.launchFight();
       }
     }
@@ -1395,7 +1405,8 @@ export class MenuScene extends Phaser.Scene {
         you: i,
         code: this.hostRoom.code,
         public: this.hostRoom.public,
-        sword: this.hostRoom.sword === 'grid' ? 'grid' : 'free'
+        sword: this.hostRoom.sword === 'grid' ? 'grid' : 'free',
+        slowmo: !!this.hostRoom.slowmo
       });
     }
     this.launchFight();
@@ -1408,11 +1419,13 @@ export class MenuScene extends Phaser.Scene {
     this.starting = true;
     this.keepNet = true;
     session.tutorial = false;
-    session.slowmo = false;
+    // The client's slow motion comes with the host's start message.
+    if (session.mode !== 'client') session.slowmo = false;
     session.aiLevel = 'normal';
     session.view = this.viewPref;
     if (session.mode === 'host' && this.hostRoom) {
       session.swordMode = this.hostRoom.sword === 'grid' ? 'grid' : 'free';
+      session.slowmo = !!this.hostRoom.slowmo;
     } else if (session.mode !== 'client') {
       session.swordMode = this.swordPref;
     }
@@ -1611,6 +1624,15 @@ export class MenuScene extends Phaser.Scene {
       case 'room-sword':
         if (this.hostRoom) {
           this.hostRoom.sword = target.dataset.sword === 'grid' ? 'grid' : 'free';
+          this.broadcastRoom();
+          haptic('tick');
+          sfx('tap');
+          this.render();
+        }
+        break;
+      case 'room-slowmo':
+        if (this.hostRoom) {
+          this.hostRoom.slowmo = target.dataset.slowmo === '1';
           this.broadcastRoom();
           haptic('tick');
           sfx('tap');
