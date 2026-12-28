@@ -3,11 +3,11 @@
 // rival's body and ringing off the rival's blade when the two swords meet, in
 // a close over-the-shoulder duel camera with an optional first-person view.
 
-import { session, localIndex } from '../session.js?v=20261231g';
-import { bus } from '../bus.js?v=20261231g';
-import { send, broadcast, closeNet } from '../net.js?v=20261231g';
-import { haptic } from '../haptics.js?v=20261231g';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231g';
+import { session, localIndex } from '../session.js?v=20261231h';
+import { bus } from '../bus.js?v=20261231h';
+import { send, broadcast, closeNet } from '../net.js?v=20261231h';
+import { haptic } from '../haptics.js?v=20261231h';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231h';
 import {
   DuelSim,
   DuelAI,
@@ -27,11 +27,11 @@ import {
   FURY_DAMAGE,
   PARRY_CD,
   mirrorQ
-} from '../duel.js?v=20261231g';
-import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20261231g';
-import { recordResult, getCurrentProfile } from '../accounts.js?v=20261231g';
-import { unlockOmega, unlockBlitz } from '../omega.js?v=20261231g';
-import { START_X, lineBlocked } from '../arena.js?v=20261231g';
+} from '../duel.js?v=20261231h';
+import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20261231h';
+import { recordResult, getCurrentProfile } from '../accounts.js?v=20261231h';
+import { unlockOmega, unlockBlitz } from '../omega.js?v=20261231h';
+import { START_X, lineBlocked } from '../arena.js?v=20261231h';
 import {
   FLOOR_Y,
   STANCE_POSES,
@@ -42,7 +42,7 @@ import {
   projectPoint,
   renderWorld,
   paletteFor
-} from '../engine3d.js?v=20261231g';
+} from '../engine3d.js?v=20261231h';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 const FONT = "'Trebuchet MS', 'Avenir Next', system-ui, sans-serif";
