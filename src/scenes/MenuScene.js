@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20261229c';
-import { bus } from '../bus.js?v=20261229c';
+import { session } from '../session.js?v=20261230a';
+import { bus } from '../bus.js?v=20261230a';
 import {
   prepareOnline,
   startBrowsing,
@@ -14,8 +14,8 @@ import {
   sendTo,
   broadcast,
   setMembers
-} from '../net.js?v=20261229c';
-import { iconDataURI } from '../icons.js?v=20261229c';
+} from '../net.js?v=20261230a';
+import { iconDataURI } from '../icons.js?v=20261230a';
 import {
   ARMORS,
   TRIMS,
@@ -24,11 +24,18 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20261229c';
-import { drawKnightPreview } from '../engine3d.js?v=20261229c';
-import * as accounts from '../accounts.js?v=20261229c';
-import { haptic } from '../haptics.js?v=20261229c';
-import { sfx, unlockAudio } from '../sfx.js?v=20261229c';
+} from '../art.js?v=20261230a';
+import { drawKnightPreview } from '../engine3d.js?v=20261230a';
+import * as accounts from '../accounts.js?v=20261230a';
+import { haptic } from '../haptics.js?v=20261230a';
+import { sfx, unlockAudio } from '../sfx.js?v=20261230a';
+import {
+  mountGoogleButton,
+  onGoogleCredential,
+  signInWithApple,
+  googleSignInReady,
+  appleSignInReady
+} from '../oauth.js?v=20261230a';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
@@ -263,8 +270,20 @@ export class MenuScene extends Phaser.Scene {
       const form = this.root.querySelector('#auth-form');
       if (form) form.addEventListener('submit', (event) => this.submitAuth(event));
     } else if (this.screen === 'provider') {
-      const form = this.root.querySelector('#provider-form');
-      if (form) form.addEventListener('submit', (event) => this.submitProvider(event));
+      const provider = this.provider === 'apple' ? 'apple' : 'google';
+      if (provider === 'google' && googleSignInReady()) {
+        const host = this.root.querySelector('#google-button');
+        if (host) {
+          onGoogleCredential((claims) => this.finishProvider('google', claims));
+          mountGoogleButton(host).catch(() => {
+            const note = this.root.querySelector('#google-embed .muted');
+            if (note) note.textContent = 'Google sign-in could not load. Check your connection and try again.';
+          });
+        }
+      } else {
+        const form = this.root.querySelector('#provider-form');
+        if (form) form.addEventListener('submit', (event) => this.submitProvider(event));
+      }
     } else if (this.screen === 'friends') {
       const form = this.root.querySelector('#friends-form');
       if (form) form.addEventListener('submit', (event) => this.submitFriend(event));
@@ -489,6 +508,31 @@ export class MenuScene extends Phaser.Scene {
   renderProvider() {
     const provider = this.provider === 'apple' ? 'apple' : 'google';
     const label = provider === 'apple' ? 'Apple' : 'Google';
+    const ready = provider === 'apple' ? appleSignInReady() : googleSignInReady();
+    if (ready) {
+      const embed =
+        provider === 'google'
+          ? `<div class="provider-embed" id="google-embed">
+               <div id="google-button"></div>
+               <p class="muted">Google's own sign-in window opens; your fighter and record stay on this device.</p>
+             </div>`
+          : `<div class="provider-embed">
+               <button class="btn oauth apple big" data-action="apple-auth" type="button">${icon('apple', '#ffffff', 20)} Sign in with Apple</button>
+               <p class="muted">Apple's own sign-in window opens; your fighter and record stay on this device.</p>
+             </div>`;
+      return `
+        <section class="menu-card narrow">
+          <button class="link-back" data-action="provider-back">${icon('chevron-left', '#e9e6ff', 18)} Back</button>
+          <div class="provider-head">
+            <div class="provider-mark ${provider}">${provider === 'google' ? '<span class="g-badge big">G</span>' : icon('apple', '#ffffff', 32)}</div>
+            <h2>Continue with ${label}</h2>
+          </div>
+          ${embed}
+          <div class="form-error" id="form-error" role="alert">${esc(this.formError)}</div>
+        </section>
+      `;
+    }
+    // A provider without credentials yet falls back to the on-device form.
     return `
       <section class="menu-card narrow">
         <button class="link-back" data-action="provider-back">${icon('chevron-left', '#e9e6ff', 18)} Back</button>
@@ -504,9 +548,59 @@ export class MenuScene extends Phaser.Scene {
           <div class="form-error" id="form-error" role="alert">${esc(this.formError)}</div>
           <button class="btn btn-cyan btn-full" type="submit">Continue with ${label}</button>
         </form>
-        <p class="fineprint">${icon('info', '#9aa0ad', 13)} Device-linked sign-in: no external popup is needed, and the same ${label} name brings you back to this profile.</p>
+        <p class="fineprint">${icon('info', '#9aa0ad', 13)} ${label} sign-in is not configured yet, so this device links the name you type. Real ${label} sign-in turns on as soon as a client ID is added to the game's sign-in settings.</p>
       </section>
     `;
+  }
+
+  /// Registers or signs back in with a real Google or Apple account.
+  async finishProvider(provider, identity) {
+    this.formError = '';
+    const errorEl = this.root.querySelector('#form-error');
+    if (errorEl) errorEl.textContent = '';
+    if (!identity || (!identity.email && !identity.sub)) {
+      this.formError = 'The sign-in window did not return an account. Please try again.';
+      if (errorEl) errorEl.textContent = this.formError;
+      return;
+    }
+    const result = await accounts.providerSignIn(provider, identity);
+    if (!result.ok) {
+      this.formError = result.error;
+      if (errorEl) errorEl.textContent = result.error;
+      return;
+    }
+    this.profile = result.profile;
+    this.draftLoadout = cloneLoadout(result.profile.loadout);
+    haptic('parry');
+    sfx('win');
+    if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+    this.go('home');
+    const label = provider === 'apple' ? 'Apple' : 'Google';
+    this.showToast(
+      result.created
+        ? `Signed in with ${label}. Your fighter is ${result.profile.username}.`
+        : `Welcome back, ${result.profile.username}!`
+    );
+  }
+
+  async startAppleAuth() {
+    this.formError = '';
+    const errorEl = this.root.querySelector('#form-error');
+    if (errorEl) errorEl.textContent = '';
+    try {
+      const result = await signInWithApple();
+      if (!result.ok) {
+        this.formError = result.error;
+        if (errorEl) errorEl.textContent = this.formError;
+        return;
+      }
+      await this.finishProvider('apple', result.identity);
+    } catch (error) {
+      this.formError = 'Apple sign-in was cancelled or could not finish.';
+      if (errorEl) errorEl.textContent = this.formError;
+    }
   }
 
   async submitProvider(event) {
@@ -1339,6 +1433,9 @@ export class MenuScene extends Phaser.Scene {
         break;
       case 'provider-back':
         this.go('auth');
+        break;
+      case 'apple-auth':
+        this.startAppleAuth();
         break;
       case 'friends':
         this.go('friends');

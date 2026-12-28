@@ -805,6 +805,30 @@ kbd {
   border-color: rgba(255, 255, 255, 0.32);
 }
 
+/* Real Google and Apple sign-in embeds on the provider screen. */
+.provider-embed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 0 10px;
+  text-align: center;
+}
+
+.provider-embed #google-button {
+  min-height: 44px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.btn.oauth.apple.big {
+  width: 100%;
+  max-width: 300px;
+  font-size: 1rem;
+  padding: 14px 18px;
+}
+
 .g-badge {
   width: 22px;
   height: 22px;

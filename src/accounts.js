@@ -6,7 +6,7 @@
 // device (the OAuth popup needs app credentials that a static game does not
 // ship with). The provider account is remembered and signs straight back in.
 
-import { DEFAULT_LOADOUT, normalizeLoadout, cloneLoadout } from './art.js?v=20261229c';
+import { DEFAULT_LOADOUT, normalizeLoadout, cloneLoadout } from './art.js?v=20261230a';
 
 const STORE_KEY = 'bladequad.accounts.v2';
 const SESSION_KEY = 'bladequad.session.v2';
@@ -248,15 +248,24 @@ function usernameFromEmail(email) {
 }
 
 /// Links a Google or Apple identity to a saved profile on this device.
-export async function providerSignIn(provider, email) {
+/// `identity` holds the claims the provider returned: { sub, email, name }.
+/// A plain email string is accepted too, for the on-device fallback form.
+export async function providerSignIn(provider, identity) {
   if (provider !== 'google' && provider !== 'apple') {
     return { ok: false, error: 'Unknown sign-in provider.' };
   }
-  const clean = String(email || '').trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean) && !/^[a-z0-9_.-]{3,}$/i.test(clean)) {
+  const info = typeof identity === 'string' ? { email: identity } : identity || {};
+  const email = String(info.email || '').trim().toLowerCase();
+  const sub = String(info.sub || '').trim();
+  const name = String(info.name || '').trim();
+  const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  if (!email && !sub) {
     return { ok: false, error: 'Enter the email or username for your account.' };
   }
-  const providerId = provider + ':' + clean;
+  if (!emailOk && !sub && !/^[a-z0-9_.-]{3,}$/i.test(email)) {
+    return { ok: false, error: 'Enter the email or username for your account.' };
+  }
+  const providerId = provider + ':' + (sub || email);
   const accounts = loadAccounts();
   const existing = Object.values(accounts).find((a) => a.providerId === providerId);
   if (existing) {
@@ -264,7 +273,7 @@ export async function providerSignIn(provider, email) {
     return { ok: true, profile: toProfile(existing), created: false };
   }
 
-  let candidate = usernameFromEmail(clean);
+  let candidate = usernameFromEmail(email || name.replace(/\s+/g, '') || sub);
   if (!validUsername(candidate)) candidate = 'Player' + Math.floor(100 + Math.random() * 900);
   let username = candidate.slice(0, 12);
   let n = 2;
@@ -279,7 +288,8 @@ export async function providerSignIn(provider, email) {
     hash: null,
     provider,
     providerId,
-    email: clean,
+    email: email || null,
+    displayName: name || null,
     createdAt: Date.now(),
     loadout: cloneLoadout(DEFAULT_LOADOUT),
     friends: [],
