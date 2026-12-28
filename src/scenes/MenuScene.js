@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20261229b';
-import { bus } from '../bus.js?v=20261229b';
+import { session } from '../session.js?v=20261229c';
+import { bus } from '../bus.js?v=20261229c';
 import {
   prepareOnline,
   startBrowsing,
@@ -14,8 +14,8 @@ import {
   sendTo,
   broadcast,
   setMembers
-} from '../net.js?v=20261229b';
-import { iconDataURI } from '../icons.js?v=20261229b';
+} from '../net.js?v=20261229c';
+import { iconDataURI } from '../icons.js?v=20261229c';
 import {
   ARMORS,
   TRIMS,
@@ -24,11 +24,11 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20261229b';
-import { drawKnightPreview } from '../engine3d.js?v=20261229b';
-import * as accounts from '../accounts.js?v=20261229b';
-import { haptic } from '../haptics.js?v=20261229b';
-import { sfx, unlockAudio } from '../sfx.js?v=20261229b';
+} from '../art.js?v=20261229c';
+import { drawKnightPreview } from '../engine3d.js?v=20261229c';
+import * as accounts from '../accounts.js?v=20261229c';
+import { haptic } from '../haptics.js?v=20261229c';
+import { sfx, unlockAudio } from '../sfx.js?v=20261229c';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
@@ -121,6 +121,17 @@ export class MenuScene extends Phaser.Scene {
     uiRoot.appendChild(this.root);
     this.boundClick = (event) => this.onRootClick(event);
     this.root.addEventListener('click', this.boundClick);
+
+    // Phaser keeps keyboard captures game-wide. Release any left over from a
+    // duel so every letter types normally into the menu's fields.
+    try {
+      if (this.input.keyboard.clearCaptures) this.input.keyboard.clearCaptures();
+      else if (this.input.keyboard.manager && this.input.keyboard.manager.clearCaptures) {
+        this.input.keyboard.manager.clearCaptures();
+      }
+    } catch (error) {
+      // Typing still works if the capture list cannot be cleared.
+    }
 
     this.netHandlers = [
       ['netReady', (data) => this.onNetReady(data)],

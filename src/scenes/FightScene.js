@@ -3,11 +3,11 @@
 // rival's body and ringing off the rival's blade when the two swords meet, in
 // a close over-the-shoulder duel camera with an optional first-person view.
 
-import { session, localIndex } from '../session.js?v=20261229b';
-import { bus } from '../bus.js?v=20261229b';
-import { send, broadcast, closeNet } from '../net.js?v=20261229b';
-import { haptic } from '../haptics.js?v=20261229b';
-import { sfx, unlockAudio } from '../sfx.js?v=20261229b';
+import { session, localIndex } from '../session.js?v=20261229c';
+import { bus } from '../bus.js?v=20261229c';
+import { send, broadcast, closeNet } from '../net.js?v=20261229c';
+import { haptic } from '../haptics.js?v=20261229c';
+import { sfx, unlockAudio } from '../sfx.js?v=20261229c';
 import {
   DuelSim,
   DuelAI,
@@ -27,10 +27,10 @@ import {
   FURY_DAMAGE,
   PARRY_CD,
   mirrorQ
-} from '../duel.js?v=20261229b';
-import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20261229b';
-import { recordResult, getCurrentProfile } from '../accounts.js?v=20261229b';
-import { START_X, lineBlocked } from '../arena.js?v=20261229b';
+} from '../duel.js?v=20261229c';
+import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20261229c';
+import { recordResult, getCurrentProfile } from '../accounts.js?v=20261229c';
+import { START_X, lineBlocked } from '../arena.js?v=20261229c';
 import {
   FLOOR_Y,
   STANCE_POSES,
@@ -41,7 +41,7 @@ import {
   projectPoint,
   renderWorld,
   paletteFor
-} from '../engine3d.js?v=20261229b';
+} from '../engine3d.js?v=20261229c';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 const FONT = "'Trebuchet MS', 'Avenir Next', system-ui, sans-serif";
@@ -548,6 +548,14 @@ export class FightScene extends Phaser.Scene {
     this.events.once('shutdown', () => {
       this.leaving = true;
       this.applyTimeScale(1);
+      try {
+        if (this.input.keyboard.clearCaptures) this.input.keyboard.clearCaptures();
+        else if (this.captureKeys) {
+          for (const key of this.captureKeys) this.input.keyboard.removeCapture(key);
+        }
+      } catch (error) {
+        // Captures only matter while the duel is on screen.
+      }
       if (this.readyTimer) this.readyTimer.remove();
       if (this.wireTimer) this.wireTimer.remove();
       this.scale.off('resize', this.onResize, this);
@@ -838,7 +846,13 @@ export class FightScene extends Phaser.Scene {
       this.keyWrappers.push([event, handler]);
       this.input.keyboard.on(event, handler);
     }
-    this.input.keyboard.addCapture('W,A,S,D,LEFT,RIGHT,UP,DOWN,J,E,SPACE,SHIFT,V,P,R,M,ENTER');
+    // Capturing the duel's keys stops the page from scrolling on arrows and
+    // space. Phaser keeps captures game-wide, so they are released on shutdown
+    // — otherwise the menu's text fields would swallow W, A, S, D, R and the rest.
+    this.captureKeys = [
+      'W', 'A', 'S', 'D', 'LEFT', 'RIGHT', 'UP', 'DOWN', 'J', 'E', 'SPACE', 'SHIFT', 'V', 'P', 'R', 'M', 'ENTER'
+    ];
+    this.input.keyboard.addCapture(this.captureKeys.join(','));
 
     // Desktop mouse: hovering swings the sword; clicking is just the blade.
     this.canvasContext = (event) => {
