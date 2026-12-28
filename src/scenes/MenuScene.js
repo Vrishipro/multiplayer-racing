@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20261231a';
-import { bus } from '../bus.js?v=20261231a';
+import { session } from '../session.js?v=20261231b';
+import { bus } from '../bus.js?v=20261231b';
 import {
   prepareOnline,
   startBrowsing,
@@ -14,8 +14,8 @@ import {
   sendTo,
   broadcast,
   setMembers
-} from '../net.js?v=20261231a';
-import { iconDataURI } from '../icons.js?v=20261231a';
+} from '../net.js?v=20261231b';
+import { iconDataURI } from '../icons.js?v=20261231b';
 import {
   ARMORS,
   TRIMS,
@@ -24,20 +24,20 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20261231a';
-import { drawKnightPreview } from '../engine3d.js?v=20261231a';
-import * as accounts from '../accounts.js?v=20261231a';
-import { haptic } from '../haptics.js?v=20261231a';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231a';
+} from '../art.js?v=20261231b';
+import { drawKnightPreview } from '../engine3d.js?v=20261231b';
+import * as accounts from '../accounts.js?v=20261231b';
+import { haptic } from '../haptics.js?v=20261231b';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231b';
 import {
   mountGoogleButton,
   onGoogleCredential,
   signInWithApple,
   googleSignInReady,
   appleSignInReady
-} from '../oauth.js?v=20261231a';
-import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231a';
-import { omegaUnlocked } from '../omega.js?v=20261231a';
+} from '../oauth.js?v=20261231b';
+import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231b';
+import { omegaUnlocked } from '../omega.js?v=20261231b';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
@@ -119,9 +119,11 @@ export class MenuScene extends Phaser.Scene {
       this.welcome = true;
     }
     try {
-      this.viewPref = localStorage.getItem('bladequad.view') === 'first' ? 'first' : 'third';
+      // First person is the default; only an explicit pick of third person
+      // switches the camera back.
+      this.viewPref = localStorage.getItem('bladequad.view') === 'third' ? 'third' : 'first';
     } catch (error) {
-      this.viewPref = 'third';
+      this.viewPref = 'first';
     }
     session.view = this.viewPref;
     try {
@@ -372,8 +374,8 @@ export class MenuScene extends Phaser.Scene {
       ? 'Every duel starts by picking how the blades fight: Free Sword (your sword follows your finger and cuts when its edge sweeps through your rival) or Grid Sword (point at a lane and tap to cut down it).'
       : 'Every duel starts by picking how the blades fight: Free Sword (your sword follows the cursor and cuts when its edge sweeps through your rival) or Grid Sword (point at a lane and click to cut down it).';
     const defendHint = COARSE
-      ? 'Meet the rival\'s blade with your own to clash and turn a cut aside, then strike while they are open — and use the dodge button to slip clear.'
-      : 'Meet the rival\'s blade with your own to clash and turn a cut aside, then strike while they are open — and press <kbd>Space</kbd> to dodge.';
+      ? 'Meet the rival\'s blade with your own to clash and turn a cut aside, then strike while they are open — use the jump button to hop over cover and the dodge button to slip clear.'
+      : 'Meet the rival\'s blade with your own to clash and turn a cut aside, then strike while they are open — press <kbd>Space</kbd> to jump and <kbd>E</kbd> to dash.';
     const omegaReady = omegaUnlocked();
     const omegaEntry = omegaReady
       ? `<button class="btn btn-rose btn-lg" data-action="start-omega">

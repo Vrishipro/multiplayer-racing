@@ -27,8 +27,9 @@ export const session = {
   // Solo computer opponent: 'normal' (the default Computer) or 'omega', the
   // very hard robot unlocked by beating the default one.
   aiLevel: 'normal',
-  // Preferred camera for the next duel: 'third' (Fortnite-like chase) or 'first'.
-  view: 'third',
+  // Preferred camera for the next duel: 'first' (the fighter's own eyes, the
+  // default) or 'third' (over-the-shoulder chase camera).
+  view: 'first',
   players: null,
   localIndex: 0,
   playerConns: null,
@@ -51,7 +52,7 @@ export function resetSession() {
   session.slowmo = false;
   session.swordMode = 'free';
   session.aiLevel = 'normal';
-  session.view = 'third';
+  session.view = 'first';
   session.players = null;
   session.localIndex = 0;
   session.playerConns = null;

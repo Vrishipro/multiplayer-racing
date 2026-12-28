@@ -3,11 +3,11 @@
 // rival's body and ringing off the rival's blade when the two swords meet, in
 // a close over-the-shoulder duel camera with an optional first-person view.
 
-import { session, localIndex } from '../session.js?v=20261231a';
-import { bus } from '../bus.js?v=20261231a';
-import { send, broadcast, closeNet } from '../net.js?v=20261231a';
-import { haptic } from '../haptics.js?v=20261231a';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231a';
+import { session, localIndex } from '../session.js?v=20261231b';
+import { bus } from '../bus.js?v=20261231b';
+import { send, broadcast, closeNet } from '../net.js?v=20261231b';
+import { haptic } from '../haptics.js?v=20261231b';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231b';
 import {
   DuelSim,
   DuelAI,
@@ -27,11 +27,11 @@ import {
   FURY_DAMAGE,
   PARRY_CD,
   mirrorQ
-} from '../duel.js?v=20261231a';
-import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20261231a';
-import { recordResult, getCurrentProfile } from '../accounts.js?v=20261231a';
-import { unlockOmega } from '../omega.js?v=20261231a';
-import { START_X, lineBlocked } from '../arena.js?v=20261231a';
+} from '../duel.js?v=20261231b';
+import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20261231b';
+import { recordResult, getCurrentProfile } from '../accounts.js?v=20261231b';
+import { unlockOmega } from '../omega.js?v=20261231b';
+import { START_X, lineBlocked } from '../arena.js?v=20261231b';
 import {
   FLOOR_Y,
   STANCE_POSES,
@@ -42,7 +42,7 @@ import {
   projectPoint,
   renderWorld,
   paletteFor
-} from '../engine3d.js?v=20261231a';
+} from '../engine3d.js?v=20261231b';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 const FONT = "'Trebuchet MS', 'Avenir Next', system-ui, sans-serif";
@@ -74,8 +74,8 @@ const FREE_TUTORIAL_STEPS = [
   {
     id: 'move',
     title: 'Step around the arena',
-    touch: 'Use the left stick to step toward, away from or around your rival.',
-    desk: 'Use W A S D to step toward, away from or around your rival.'
+    touch: 'Use the left stick to step toward, away from or around your rival. Tap the up-arrow button to jump.',
+    desk: 'Use W A S D to step toward, away from or around your rival. Press Space to jump.'
   },
   {
     id: 'aim',
@@ -99,7 +99,7 @@ const FREE_TUTORIAL_STEPS = [
     id: 'dodge',
     title: 'Dodge',
     touch: 'Tap the dodge button to slip out of a cut. Push the stick to choose the direction.',
-    desk: 'Press Space or Shift to slip out of a cut. Hold a direction to choose where.'
+    desk: 'Press E or Shift to slip out of a cut. Hold a direction to choose where.'
   },
   {
     id: 'read',
@@ -114,8 +114,8 @@ const GRID_TUTORIAL_STEPS = [
   {
     id: 'move',
     title: 'Step around the arena',
-    touch: 'Use the left stick to step toward, away from or around your rival.',
-    desk: 'Use W A S D to step toward, away from or around your rival.'
+    touch: 'Use the left stick to step toward, away from or around your rival. Tap the up-arrow button to jump.',
+    desk: 'Use W A S D to step toward, away from or around your rival. Press Space to jump.'
   },
   {
     id: 'aim',
@@ -139,7 +139,7 @@ const GRID_TUTORIAL_STEPS = [
     id: 'dodge',
     title: 'Dodge',
     touch: 'Tap the dodge button to burst clear of a cut. Push the stick to choose the direction.',
-    desk: 'Press Space or Shift to burst clear of a cut. Hold a direction to choose where.'
+    desk: 'Press E or Shift to burst clear of a cut. Hold a direction to choose where.'
   },
   {
     id: 'read',
@@ -453,7 +453,7 @@ export class FightScene extends Phaser.Scene {
       .text(
         0,
         0,
-        'W A S D  step  ·  MOUSE / ARROWS  swing the sword  ·  SPACE  dodge\nV  camera  ·  P  pause  ·  R  rematch',
+        'W A S D  step  ·  MOUSE / ARROWS  swing the sword  ·  SPACE  jump  ·  E  dash\nV  camera  ·  P  pause  ·  R  rematch',
         {
           fontFamily: FONT,
           fontSize: '13px',
@@ -705,8 +705,8 @@ export class FightScene extends Phaser.Scene {
 
     this.keyHint.setText(
       this.gridMode
-        ? 'W A S D  step  ·  J / CLICK  cut  ·  ARROWS  change lane  ·  SPACE  dodge\nV  camera  ·  P  pause  ·  R  rematch'
-        : 'W A S D  step  ·  MOUSE / ARROWS  swing the sword  ·  SPACE  dodge\nV  camera  ·  P  pause  ·  R  rematch'
+        ? 'W A S D  step  ·  J / CLICK  cut  ·  ARROWS  lane  ·  SPACE  jump  ·  E  dash\nV  camera  ·  P  pause  ·  R  rematch'
+        : 'W A S D  step  ·  MOUSE / ARROWS  swing the sword  ·  SPACE  jump  ·  E  dash\nV  camera  ·  P  pause  ·  R  rematch'
     );
     this.keyHint.setPosition(W / 2, H - bottomMargin - 2);
     this.keyHint.setFontSize(`${Math.round(Math.max(10, Math.min(13, W * 0.027)))}px`);
@@ -824,10 +824,10 @@ export class FightScene extends Phaser.Scene {
     this.cursorKeys = this.input.keyboard.createCursorKeys();
 
     this.keyHandlers = [
-      ['keydown-SPACE', () => this.onDodgePressed()],
+      ['keydown-SPACE', () => this.onJumpPressed()],
       ['keydown-SHIFT', () => this.onDodgePressed()],
       ['keydown-J', () => { if (this.gridMode) this.onGridAttack(); }],
-      ['keydown-E', () => { if (this.gridMode) this.onGridAttack(); }],
+      ['keydown-E', () => this.onDodgePressed()],
       ['keydown-LEFT', () => { if (this.gridMode) this.onAimArrow(-1, 0); }],
       ['keydown-RIGHT', () => { if (this.gridMode) this.onAimArrow(1, 0); }],
       ['keydown-UP', () => { if (this.gridMode) this.onAimArrow(0, -1); }],
@@ -876,6 +876,12 @@ export class FightScene extends Phaser.Scene {
     if (!this.canLocalAct()) return;
     if (this.isClient) this.sendAction('d');
     else this.sim.tryDash(this.local);
+  }
+
+  onJumpPressed() {
+    if (!this.canLocalAct()) return;
+    if (this.isClient) this.sendAction('j');
+    else this.sim.tryJump(this.local);
   }
 
   // --- grid duel controls (the original quadrant lane fight) ----------------
@@ -1121,6 +1127,7 @@ export class FightScene extends Phaser.Scene {
       this.touch.icons[name] = ic;
     };
     mk('dodge', 'icon-chevrons-right', () => this.onDodgePressed());
+    mk('jump', 'icon-arrow-up', () => this.onJumpPressed());
 
     const jz = this.add.zone(0, 0, 12, 12).setDepth(43).setInteractive({ useHandCursor: true });
     jz.on('pointerdown', (pointer, lx, ly, event) => {
@@ -1236,7 +1243,7 @@ export class FightScene extends Phaser.Scene {
 
   layoutTouchControls() {
     const L = this.layoutInfo;
-    const names = ['dodge'];
+    const names = ['dodge', 'jump'];
     if (!this.coarse) {
       for (const name of names) {
         const zone = this.touch.zones[name];
@@ -1260,9 +1267,14 @@ export class FightScene extends Phaser.Scene {
     const dodgeR = Math.max(40, Math.min(58, L.W * 0.15, L.band * 0.38));
     const dodgeX = L.W - dodgeR - Math.max(12, Math.min(24, L.W * 0.035));
     const dodgeY = bottom - dodgeR - 4;
+    // The jump button sits inboard of the dash button, still inside the band.
+    const jumpR = Math.max(36, Math.min(50, dodgeR * 0.84));
+    const jumpX = dodgeX - dodgeR - jumpR - 8;
+    const jumpY = dodgeY - (dodgeR - jumpR) * 0.9;
     L.ctl = {
       joy: { x: joyX, y: joyY, r: joyR },
-      dodge: { x: dodgeX, y: dodgeY, r: dodgeR }
+      dodge: { x: dodgeX, y: dodgeY, r: dodgeR },
+      jump: { x: jumpX, y: jumpY, r: jumpR }
     };
 
     const placeZone = (zone, c, size) => {
@@ -1343,6 +1355,14 @@ export class FightScene extends Phaser.Scene {
     ringButton(dg, dashActive ? 0xffd166 : 0xff9ad0, dashReady || dashActive ? 0.12 : 0.04, dashReady || dashActive ? 0.9 : 0.36, 3);
     if (localState.dashCd > 0 && localState.dashCd < DASH_CD) cooldownArc(dg, 1 - localState.dashCd / DASH_CD);
     this.touch.icons.dodge.setAlpha(dashReady || dashActive ? 1 : 0.42).clearTint();
+
+    // Jump: lit while the feet are on the floor, dim while airborne.
+    const jg = ctl.jump;
+    const grounded = localState.y <= 0.01;
+    const jumpReady = active && grounded && localState.stun <= 0 && !localState.dead;
+    const airborne = !grounded && !localState.dead;
+    ringButton(jg, airborne ? 0xffd166 : 0x9fe8ff, jumpReady || airborne ? 0.12 : 0.04, jumpReady || airborne ? 0.9 : 0.36, 3);
+    this.touch.icons.jump.setAlpha(jumpReady || airborne ? 1 : 0.42).clearTint();
   }
 
   // --- HUD ------------------------------------------------------------------
@@ -1987,6 +2007,7 @@ export class FightScene extends Phaser.Scene {
       if (message.t === 'act') {
         if (this.sim.phase !== 'fight' || this.sim.paused || this.opponentLeft) return;
         if (message.a === 'd') this.sim.tryDash(idx);
+        else if (message.a === 'j') this.sim.tryJump(idx);
         else if (message.a === 'k' && this.gridMode) this.sim.gridStrike(idx);
         return;
       }
