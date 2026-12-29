@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20270101d';
-import { bus } from '../bus.js?v=20270101d';
+import { session } from '../session.js?v=20270101e';
+import { bus } from '../bus.js?v=20270101e';
 import {
   prepareOnline,
   startBrowsing,
@@ -25,8 +25,8 @@ import {
   stepDownAsHost,
   releaseRoomSoon,
   connectionIds
-} from '../net.js?v=20270101d';
-import { iconDataURI } from '../icons.js?v=20270101d';
+} from '../net.js?v=20270101e';
+import { iconDataURI } from '../icons.js?v=20270101e';
 import {
   ARMORS,
   TRIMS,
@@ -35,24 +35,24 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20270101d';
-import { drawKnightPreview } from '../engine3d.js?v=20270101d';
-import * as accounts from '../accounts.js?v=20270101d';
-import { haptic } from '../haptics.js?v=20270101d';
-import { sfx, unlockAudio } from '../sfx.js?v=20270101d';
+} from '../art.js?v=20270101e';
+import { drawKnightPreview } from '../engine3d.js?v=20270101e';
+import * as accounts from '../accounts.js?v=20270101e';
+import { haptic } from '../haptics.js?v=20270101e';
+import { sfx, unlockAudio } from '../sfx.js?v=20270101e';
 import {
   mountGoogleButton,
   onGoogleCredential,
   signInWithApple,
   googleSignInReady,
   appleSignInReady
-} from '../oauth.js?v=20270101d';
-import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20270101d';
-import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20270101d';
-import * as cloud from '../cloud.js?v=20270101d';
-import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20270101d';
-import * as friends from '../friends.js?v=20270101d';
-import * as rooms from '../rooms.js?v=20270101d';
+} from '../oauth.js?v=20270101e';
+import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20270101e';
+import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20270101e';
+import * as cloud from '../cloud.js?v=20270101e';
+import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20270101e';
+import * as friends from '../friends.js?v=20270101e';
+import * as rooms from '../rooms.js?v=20270101e';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
@@ -276,6 +276,12 @@ export class MenuScene extends Phaser.Scene {
       this.swordPref = 'free';
     }
     session.swordMode = this.swordPref;
+    try {
+      this.graphicsPref = localStorage.getItem('bladequad.graphics') === 'high' ? 'high' : 'standard';
+    } catch (error) {
+      this.graphicsPref = 'standard';
+    }
+    session.graphics = this.graphicsPref;
 
     this.bg = this.add.image(0, 0, 'bg-sky3d').setOrigin(0.5, 0.5).setDepth(0).setTint(0x8e97b6);
     this.embers = null;
@@ -480,7 +486,7 @@ export class MenuScene extends Phaser.Scene {
 
     this.root.innerHTML = `
       <div class="menu-top">
-        <button class="brand-mini" data-action="home"><img class="brand-logo" src="assets/logo-mark.svg?v=20270101d" alt=""><span>SWORD CLASH</span></button>
+        <button class="brand-mini" data-action="home"><img class="brand-logo" src="assets/logo-mark.svg?v=20270101e" alt=""><span>SWORD CLASH</span></button>
         ${chip}
       </div>
       <main class="menu-main">${body}</main>
@@ -658,7 +664,7 @@ export class MenuScene extends Phaser.Scene {
     return `
       <section class="hero">
         <div class="kicker">${icon('swords', '#ffd166', 15)} 3D SWORD FIGHT</div>
-        <img class="hero-logo" src="assets/logo.svg?v=20270101d" alt="Sword Clash" draggable="false">
+        <img class="hero-logo" src="assets/logo.svg?v=20270101e" alt="Sword Clash" draggable="false">
         <p class="tagline">A neon arena and a blade that follows your pointer. Sweep it through your rival to cut. Catch their blade with yours to block.</p>
       </section>
       <section class="menu-card home-card">
@@ -686,6 +692,11 @@ export class MenuScene extends Phaser.Scene {
             <span class="view-label">${icon('camera', '#9fe8ff', 15)} View</span>
             <button class="view-btn ${this.viewPref === 'third' ? 'active' : ''}" data-action="set-view" data-view="third">Third Person</button>
             <button class="view-btn ${this.viewPref === 'first' ? 'active' : ''}" data-action="set-view" data-view="first">First Person</button>
+          </div>
+          <div class="view-select">
+            <span class="view-label">${icon('sparkles', '#9fe8ff', 15)} Graphics</span>
+            <button class="view-btn ${this.graphicsPref === 'high' ? '' : 'active'}" data-action="set-graphics" data-graphics="standard">Standard</button>
+            <button class="view-btn ${this.graphicsPref === 'high' ? 'active' : ''}" data-action="set-graphics" data-graphics="high">High</button>
           </div>
         </div>
         ${
@@ -3168,6 +3179,23 @@ export class MenuScene extends Phaser.Scene {
         sfx('tap');
         this.render();
         this.showToast(this.viewPref === 'first' ? 'First-person view selected.' : 'Third-person view selected.');
+        break;
+      case 'set-graphics':
+        this.graphicsPref = target.dataset.graphics === 'high' ? 'high' : 'standard';
+        try {
+          localStorage.setItem('bladequad.graphics', this.graphicsPref);
+        } catch (error) {
+          // Preference still applies to this session.
+        }
+        session.graphics = this.graphicsPref;
+        haptic('tick');
+        sfx('tap');
+        this.render();
+        this.showToast(
+          this.graphicsPref === 'high'
+            ? 'High graphics on — extra lights, bloom and effects. Best on a fast device.'
+            : 'Standard graphics — smoother on older devices.'
+        );
         break;
       case 'sign-out':
         accounts.signOut();

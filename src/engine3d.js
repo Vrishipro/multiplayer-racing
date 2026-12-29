@@ -3,8 +3,8 @@
 // the same colour loadouts the customization screen edits. Polygons are
 // depth-sorted and painted into a Phaser Graphics object each frame.
 
-import { ARMORS, TRIMS, CAPES, GLOWS, BLADES, normalizeLoadout } from './art.js?v=20270101d';
-import { ARENA_RADIUS, OBSTACLES } from './arena.js?v=20270101d';
+import { ARMORS, TRIMS, CAPES, GLOWS, BLADES, normalizeLoadout } from './art.js?v=20270101e';
+import { ARENA_RADIUS, OBSTACLES } from './arena.js?v=20270101e';
 
 export const FLOOR_Y = 0.34;
 const TAU = Math.PI * 2;
@@ -90,10 +90,13 @@ function shadePack(poly, depth, cam, wx, wy, wz, useLights) {
   let r;
   let g;
   let b;
+  const quality = cam.quality || 0;
   if (poly.emissive) {
-    r = rgb[0] * 1.06 + 12;
-    g = rgb[1] * 1.06 + 12;
-    b = rgb[2] * 1.06 + 16;
+    const gain = quality ? 1.16 : 1.06;
+    const lift = quality ? 20 : 12;
+    r = rgb[0] * gain + lift;
+    g = rgb[1] * gain + lift;
+    b = rgb[2] * gain + lift + 4;
   } else {
     const nx = poly.nx;
     const ny = poly.ny;
@@ -164,7 +167,13 @@ function shadePack(poly, depth, cam, wx, wy, wz, useLights) {
         s *= s;
         s *= s;
         s *= s;
-        glint = s * spec * 220;
+        glint = s * spec * (quality ? 255 : 200);
+        if (quality) {
+          // High graphics adds a broad second sheen around the sharp glint.
+          let w = ndh * ndh;
+          w *= ndh;
+          glint += w * spec * 54;
+        }
       }
     }
     // Low-key, cold moonlight grade: dim red and green, keep a cool blue lift.
@@ -896,8 +905,8 @@ function projectPolys(polys, cam, useLights) {
   return out;
 }
 
-export function projectArena(polys, cam) {
-  return projectPolys(polys, cam);
+export function projectArena(polys, cam, useLights) {
+  return projectPolys(polys, cam, useLights);
 }
 
 /// Assembles a camera looking from pos at target with an explicit projection
