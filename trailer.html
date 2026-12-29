@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sword Clash — Official Trailer</title>
+<link rel="icon" href="assets/icon.png?v=20270101h">
+<link rel="stylesheet" href="styles/trailer.css?v=20270214b">
+</head>
+<body>
+<main class="trailer-page">
+  <header class="trailer-head">
+    <img class="t-logo" src="assets/logo-mark.svg?v=20270101h" alt="" width="30" height="30">
+    <span class="t-brand">SWORD CLASH</span>
+    <span class="t-tag">OFFICIAL TRAILER</span>
+    <a class="t-back" href="index.html?v=20270101h">Back to game</a>
+  </header>
+
+  <div class="trailer-frame" id="frame">
+    <canvas id="trailer" width="1280" height="720" aria-label="Sword Clash trailer"></canvas>
+    <div class="trailer-cover" id="cover">
+      <div class="cover-inner" id="cover-start">
+        <button class="t-play" id="play-btn" type="button">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M7 4.5v15l13-7.5z" fill="currentColor"/></svg>
+          Play trailer
+        </button>
+        <p class="t-note">40 seconds · with sound · records a video ready to save</p>
+      </div>
+      <div class="cover-inner" id="cover-end" hidden>
+        <p class="end-title" id="end-title">Trailer ready</p>
+        <p class="t-note" id="end-note"></p>
+        <div class="end-actions">
+          <button class="t-btn t-primary" id="save-btn" type="button">Save video</button>
+          <button class="t-btn" id="replay-btn" type="button">Play again</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="trailer-bar">
+    <div class="t-progress"><span id="progress"></span></div>
+    <div class="t-status" id="status" role="status">Loading…</div>
+  </div>
+
+  <p class="t-hint">For the full-width trailer, turn your phone sideways. The video saves to Photos or Files from the share sheet.</p>
+</main>
+<script type="module" src="src/trailer/main.js?v=20270214b"></script>
+</body>
+</html>

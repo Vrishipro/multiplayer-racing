@@ -691,6 +691,7 @@ export class MenuScene extends Phaser.Scene {
             <button class="btn btn-ghost" data-action="customize">${icon('palette', '#ffd166', 18)} Customize Fighter</button>
             <button class="btn btn-ghost" data-action="friends">${icon('users', '#4ff2ff', 18)} Friends${friendsCount ? `<span class="badge">${friendsCount}</span>` : ''}</button>
           </div>
+          <button class="btn btn-ghost btn-full" data-action="trailer">${icon('play', '#ffd166', 18)} Watch the Trailer</button>
           <div class="view-select">
             <span class="view-label">${icon('camera', '#9fe8ff', 15)} View</span>
             <button class="view-btn ${this.viewPref === 'third' ? 'active' : ''}" data-action="set-view" data-view="third">Third Person</button>
@@ -3066,6 +3067,12 @@ export class MenuScene extends Phaser.Scene {
         break;
       case 'customize':
         this.go('customize');
+        break;
+      case 'trailer':
+        haptic('tick');
+        sfx('tap');
+        // The trailer is its own page beside the game.
+        window.location.href = 'trailer.html?v=20270214b';
         break;
       case 'online':
         this.openOnline();
