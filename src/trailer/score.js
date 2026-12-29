@@ -3,7 +3,7 @@
 // made from oscillators and filtered noise, and every sound is scheduled at
 // an absolute time shared with the picture.
 
-import { T } from './script.js?v=20270214b';
+import { T } from './script.js?v=20270301a';
 
 const BEAT = 0.5; // 120 BPM
 
@@ -16,17 +16,9 @@ export class TrailerScore {
     this.t0 = 0;
   }
 
-  /// Creates the audio graph once. Call from a tap so iOS lets it start.
-  ensure() {
-    if (this.ctx) return this.ctx;
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return null;
-    let ctx;
-    try {
-      ctx = new AC();
-    } catch (error) {
-      return null;
-    }
+  /// Builds the master chain, reverb and noise inside any audio context
+  /// (a live AudioContext or an OfflineAudioContext for the video render).
+  buildGraph(ctx) {
     this.ctx = ctx;
 
     const master = ctx.createGain();
@@ -40,14 +32,6 @@ export class TrailerScore {
     master.connect(comp);
     comp.connect(ctx.destination);
     this.out = comp;
-
-    try {
-      const dest = ctx.createMediaStreamDestination();
-      comp.connect(dest);
-      this.recordDest = dest;
-    } catch (error) {
-      this.recordDest = null;
-    }
 
     // Two seconds of white noise, reused by every percussive and windy sound.
     const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
@@ -72,6 +56,28 @@ export class TrailerScore {
     wet.connect(comp);
     this.reverbIn = conv;
 
+    return ctx;
+  }
+
+  /// Creates the live audio graph once. Call from a tap so iOS lets it start.
+  ensure() {
+    if (this.ctx) return this.ctx;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    let ctx;
+    try {
+      ctx = new AC();
+    } catch (error) {
+      return null;
+    }
+    this.buildGraph(ctx);
+    try {
+      const dest = ctx.createMediaStreamDestination();
+      this.out.connect(dest);
+      this.recordDest = dest;
+    } catch (error) {
+      this.recordDest = null;
+    }
     return ctx;
   }
 
@@ -543,4 +549,55 @@ export class TrailerScore {
     if (!this.ensure()) return;
     this.schedule(t0);
   }
+}
+
+/// Renders the whole score offline into 16-bit stereo WAV bytes. Used by the
+/// cloud video render so the trailer's soundtrack is baked into the MP4.
+export async function renderScoreWav(seconds, sampleRate) {
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  if (!OAC) return new Uint8Array(0);
+  const rate = sampleRate || 44100;
+  const ctx = new OAC(2, Math.ceil((seconds || 40) * rate), rate);
+  const score = new TrailerScore();
+  score.buildGraph(ctx);
+  score.schedule(0);
+  const buffer = await ctx.startRendering();
+  return encodeWav(buffer);
+}
+
+function encodeWav(buffer) {
+  const channels = Math.min(2, buffer.numberOfChannels);
+  const frames = buffer.length;
+  const sr = buffer.sampleRate;
+  const dataBytes = frames * channels * 2;
+  const out = new ArrayBuffer(44 + dataBytes);
+  const view = new DataView(out);
+  const writeStr = (offset, text) => {
+    for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i));
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + dataBytes, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, channels, true);
+  view.setUint32(24, sr, true);
+  view.setUint32(28, sr * channels * 2, true);
+  view.setUint16(32, channels * 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, dataBytes, true);
+  const data = [];
+  for (let c = 0; c < channels; c++) data.push(buffer.getChannelData(c));
+  let offset = 44;
+  for (let i = 0; i < frames; i++) {
+    for (let c = 0; c < channels; c++) {
+      let s = data[c][i];
+      s = s < -1 ? -1 : s > 1 ? 1 : s;
+      view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+      offset += 2;
+    }
+  }
+  return new Uint8Array(out);
 }

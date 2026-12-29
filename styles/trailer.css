@@ -95,88 +95,25 @@ body {
   margin: 0 auto;
   border-radius: 16px;
   overflow: hidden;
-  background: #03030a;
+  background: #000;
   border: 1px solid var(--line);
   box-shadow: 0 22px 70px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(79, 242, 255, 0.05) inset;
 }
 
-#trailer {
+.trailer-video {
   display: block;
   width: 100%;
   height: 100%;
-  background: #03030a;
+  background: #000;
+  object-fit: contain;
 }
 
-.trailer-cover {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 16px;
-  background: radial-gradient(ellipse at 50% 50%, rgba(4, 3, 14, 0.42), rgba(4, 3, 14, 0.72));
-}
-
-.trailer-cover.hidden {
-  display: none;
-}
-
-.cover-inner {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  max-width: 520px;
-}
-
-.cover-inner[hidden] {
-  display: none;
-}
-
-.t-play {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  border: none;
-  cursor: pointer;
-  font-family: inherit;
-  font-weight: 900;
-  font-size: clamp(1rem, 2.6vw, 1.2rem);
-  letter-spacing: 0.02em;
-  color: #201203;
-  padding: 14px 28px 14px 22px;
-  border-radius: 999px;
-  background: linear-gradient(180deg, #ffc46b, #ff8a2a);
-  box-shadow: 0 10px 34px rgba(255, 140, 40, 0.45), 0 2px 0 rgba(255, 255, 255, 0.35) inset;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.t-play:active {
-  transform: translateY(1px) scale(0.99);
-}
-
-.t-note {
-  font-size: 0.8rem;
-  color: #d3d8ef;
-  line-height: 1.35;
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8);
-}
-
-.end-title {
-  font-weight: 900;
-  font-style: italic;
-  font-size: clamp(1.35rem, 4.6vw, 2rem);
-  color: #f6f8ff;
-  text-shadow: 0 0 26px rgba(255, 157, 61, 0.55), 0 3px 12px rgba(0, 0, 0, 0.8);
-}
-
-.end-actions {
+.trailer-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 10px;
-  margin-top: 4px;
+  padding: 2px 0;
 }
 
 .t-btn {
@@ -189,14 +126,11 @@ body {
   font-weight: 800;
   font-size: 0.95rem;
   cursor: pointer;
+  text-decoration: none;
   border: 1px solid rgba(150, 125, 240, 0.45);
   background: rgba(15, 10, 38, 0.82);
   color: #f2eeff;
   -webkit-tap-highlight-color: transparent;
-}
-
-.t-btn[hidden] {
-  display: none;
 }
 
 .t-btn.t-primary {
@@ -208,38 +142,6 @@ body {
 
 .t-btn:active {
   transform: translateY(1px) scale(0.99);
-}
-
-.trailer-bar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 0 2px;
-}
-
-.t-progress {
-  flex: 1;
-  height: 4px;
-  border-radius: 999px;
-  background: rgba(120, 110, 190, 0.22);
-  overflow: hidden;
-}
-
-.t-progress span {
-  display: block;
-  width: 0%;
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #4ff2ff, #ff9d3d);
-  transition: width 0.12s linear;
-}
-
-.t-status {
-  font-size: 0.74rem;
-  color: var(--muted);
-  flex: none;
-  max-width: 46vw;
-  text-align: right;
 }
 
 .t-hint {
@@ -260,6 +162,9 @@ body {
   }
   .trailer-frame {
     width: min(100%, calc((100vh - 78px) * 16 / 9));
+  }
+  .trailer-actions {
+    display: none;
   }
   .t-hint {
     display: none;

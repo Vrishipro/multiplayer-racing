@@ -2,7 +2,7 @@
 // in scenes under src/scenes/.
 
 import { BootScene } from './scenes/BootScene.js?v=20270101h';
-import { MenuScene } from './scenes/MenuScene.js?v=20270214b';
+import { MenuScene } from './scenes/MenuScene.js?v=20270301a';
 import { FightScene } from './scenes/FightScene.js?v=20270101h';
 
 // On window so the running game can be inspected from outside the module graph.

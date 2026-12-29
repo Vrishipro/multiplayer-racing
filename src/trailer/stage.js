@@ -27,7 +27,7 @@ import {
   HERO,
   RIVAL,
   shotAt
-} from './script.js?v=20270214b';
+} from './script.js?v=20270301a';
 
 export const DW = 1280;
 export const DH = 720;
