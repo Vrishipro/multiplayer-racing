@@ -33,18 +33,18 @@ const FREE_LESSONS = [
   {
     id: 'guard',
     title: 'Parry',
-    touch: 'When the dummy swings, move your sword to meet its blade.',
-    desk: 'When the dummy swings, move your sword to meet its blade.',
+    touch: 'The dummy lunges and cuts from the left or right. Move your sword to meet its blade.',
+    desk: 'The dummy lunges and cuts from the left or right. Move your sword to meet its blade.',
     need: MIN_REPS,
-    fail: 'You got cut. Meet its blade with your own to parry.'
+    fail: 'You got cut. Move your blade into the swing to parry.'
   },
   {
     id: 'dodge',
     title: 'Dodge',
-    touch: 'Tap the dodge button to slip past a cut.',
-    desk: 'Press E to slip past a cut.',
+    touch: 'When the dummy lunges, tap the dodge button to slip clear of the cut.',
+    desk: 'When the dummy lunges, press E to slip clear of the cut.',
     need: MIN_REPS,
-    fail: 'You got cut. Tap the dodge button as the dummy swings.'
+    fail: 'You got cut. Tap the dodge button as the cut comes in.'
   },
   {
     id: 'read',
@@ -203,5 +203,114 @@ export class TutorialCoach {
       return false;
     }
     return true;
+  }
+}
+
+/// Sparring partner for the freehand tutorial. While the player practises
+/// swinging and cutting it simply holds its guard. On the defence lessons it
+/// keeps sword measure with the player, then lunges and throws slow,
+/// telegraphed cuts from alternating sides and heights — so the player has to
+/// move the blade into the swing to parry it, or dash clear of it.
+export class SparringDummy {
+  constructor(index = 1) {
+    this.index = index;
+    this.reset();
+  }
+
+  reset() {
+    this.state = 'guard';
+    this.timer = 1.0;
+    this.side = Math.random() < 0.5 ? -1 : 1;
+    this.high = false;
+    this.cutY = 1.45;
+  }
+
+  /// Resting guard point, in the dummy's own frame (+x toward the rival).
+  guardPoint() {
+    return { tx: 0.9, ty: 1.45, tz: 0.32 };
+  }
+
+  /// Drives the dummy for one frame. `attack` turns its cuts on for the
+  /// lessons where the player is practising defence.
+  update(dt, sim, attack) {
+    const me = sim.fighters[this.index];
+    const foe = sim.fighters[1 - this.index];
+    if (!me || !foe || me.dead || foe.dead || sim.phase !== 'fight') {
+      sim.setInput(this.index, 0, 0, 0.9, 1.45, 0.32);
+      return;
+    }
+    if (!attack) {
+      // Passing drill: stand still and hold guard while the player practises
+      // swinging and cutting.
+      this.state = 'guard';
+      this.timer = 1.0;
+      sim.setInput(this.index, 0, 0, 0.9, 1.45, 0.32);
+      return;
+    }
+    const dx = foe.x - me.x;
+    const dz = foe.z - me.z;
+    const dist = Math.hypot(dx, dz) || 0.001;
+
+    // Hold sword measure so every cut can reach the player.
+    let forward = 0;
+    if (dist > 1.95) forward = Math.min(1, 0.35 + (dist - 1.95) * 2);
+    else if (dist < 1.65) forward = Math.max(-0.85, -(1.65 - dist) * 2.2);
+
+    // A blade beaten aside or a body staggered drops the dummy back to guard.
+    if (me.stun > 0 && this.state !== 'guard') {
+      this.state = 'guard';
+      this.timer = 0.5;
+    }
+
+    if (this.state === 'guard') {
+      this.timer -= dt;
+      if (this.timer <= 0 && me.stun <= 0 && dist > 1.45 && dist < 2.5) {
+        // Telegraph the cut: alternate the side and height every time, so
+        // the player has to bring the blade to a different spot to parry.
+        this.side = -this.side;
+        this.high = !this.high;
+        this.cutY = this.high ? 1.76 : 1.12;
+        this.state = 'windup';
+        this.timer = 0.62;
+        sim.setInput(this.index, forward, 0, 0.5, Math.min(2.35, this.cutY + 0.5), -this.side * 1.05);
+        return;
+      }
+      const g = this.guardPoint();
+      sim.setInput(this.index, forward, 0, g.tx, g.ty, g.tz);
+      return;
+    }
+
+    if (this.state === 'windup') {
+      // Draw the blade back on the far side of the coming cut, stepping in.
+      this.timer -= dt;
+      forward = Math.max(forward, 0.35);
+      sim.setInput(this.index, forward, 0, 0.5, Math.min(2.35, this.cutY + 0.5), -this.side * 1.05);
+      if (this.timer <= 0) {
+        this.state = 'cut';
+        this.timer = 0.26;
+      }
+      return;
+    }
+
+    if (this.state === 'cut') {
+      // Lunge in and sweep the edge across the player's body.
+      this.timer -= dt;
+      const cx = Math.max(1.05, Math.min(2.35, dist - 0.03));
+      sim.setInput(this.index, 0.8, 0, cx, this.cutY, this.side * 0.62);
+      if (this.timer <= 0) {
+        this.state = 'recover';
+        this.timer = 0.55;
+      }
+      return;
+    }
+
+    // Recover: bring the blade back to guard, ease off, then ready the next.
+    this.timer -= dt;
+    const g = this.guardPoint();
+    sim.setInput(this.index, Math.min(forward, -0.25), 0, g.tx, g.ty, g.tz);
+    if (this.timer <= 0) {
+      this.state = 'guard';
+      this.timer = 0.85 + Math.random() * 0.5;
+    }
   }
 }

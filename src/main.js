@@ -1,9 +1,9 @@
 // Entry point: the Phaser game configuration and nothing else. Gameplay lives
 // in scenes under src/scenes/.
 
-import { BootScene } from './scenes/BootScene.js?v=20261231q';
-import { MenuScene } from './scenes/MenuScene.js?v=20261231q';
-import { FightScene } from './scenes/FightScene.js?v=20261231q';
+import { BootScene } from './scenes/BootScene.js?v=20261231r';
+import { MenuScene } from './scenes/MenuScene.js?v=20261231r';
+import { FightScene } from './scenes/FightScene.js?v=20261231r';
 
 // On window so the running game can be inspected from outside the module graph.
 window.game = new Phaser.Game({

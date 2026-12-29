@@ -3,11 +3,11 @@
 // rival's body and ringing off the rival's blade when the two swords meet, in
 // a close over-the-shoulder duel camera with an optional first-person view.
 
-import { session, localIndex } from '../session.js?v=20261231q';
-import { bus } from '../bus.js?v=20261231q';
-import { send, broadcast, closeNet } from '../net.js?v=20261231q';
-import { haptic } from '../haptics.js?v=20261231q';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231q';
+import { session, localIndex } from '../session.js?v=20261231r';
+import { bus } from '../bus.js?v=20261231r';
+import { send, broadcast, closeNet } from '../net.js?v=20261231r';
+import { haptic } from '../haptics.js?v=20261231r';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231r';
 import {
   DuelSim,
   DuelAI,
@@ -27,14 +27,14 @@ import {
   FURY_DAMAGE,
   PARRY_CD,
   mirrorQ
-} from '../duel.js?v=20261231q';
-import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20261231q';
-import { recordResult, getCurrentProfile } from '../accounts.js?v=20261231q';
-import { unlockOmega, unlockBlitz } from '../omega.js?v=20261231q';
-import { iconDataURI } from '../icons.js?v=20261231q';
-import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20261231q';
-import { TutorialCoach } from '../tutorial.js?v=20261231q';
-import { START_X, lineBlocked } from '../arena.js?v=20261231q';
+} from '../duel.js?v=20261231r';
+import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20261231r';
+import { recordResult, getCurrentProfile } from '../accounts.js?v=20261231r';
+import { unlockOmega, unlockBlitz } from '../omega.js?v=20261231r';
+import { iconDataURI } from '../icons.js?v=20261231r';
+import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20261231r';
+import { TutorialCoach, SparringDummy } from '../tutorial.js?v=20261231r';
+import { START_X, lineBlocked } from '../arena.js?v=20261231r';
 import {
   FLOOR_Y,
   STANCE_POSES,
@@ -45,7 +45,7 @@ import {
   projectPoint,
   renderWorld,
   paletteFor
-} from '../engine3d.js?v=20261231q';
+} from '../engine3d.js?v=20261231r';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 const FONT = "'Trebuchet MS', 'Avenir Next', system-ui, sans-serif";
@@ -144,6 +144,7 @@ export class FightScene extends Phaser.Scene {
     this.swordMode = this.tutorial ? 'free' : session.swordMode === 'grid' ? 'grid' : 'free';
     this.gridMode = this.swordMode === 'grid';
     this.tut = new TutorialCoach(this.tutorial ? 'both' : this.gridMode ? 'grid' : 'free');
+    this.tutDummy = new SparringDummy(1);
 
     const rawPlayers =
       Array.isArray(session.players) && session.players.length >= 2
@@ -210,7 +211,6 @@ export class FightScene extends Phaser.Scene {
     this.tutAims = new Set();
     this.tutSwingMoved = 0;
     this.tutCursorPrev = null;
-    this.tutDummySide = 1;
     this.tutDummyAimTimer = 2.2;
     this.tutorialComplete = false;
     this.timeScaleNow = 1;
@@ -1038,18 +1038,17 @@ export class FightScene extends Phaser.Scene {
   // --- touch controls -------------------------------------------------------
 
   buildTouchControls() {
-    this.touch = { zones: {}, icons: {}, labels: {}, joyZone: null, joyLabel: null };
-    // Keycap labels sit under the touch controls so keyboard players can see
-    // which key each button stands for.
+    this.touch = { zones: {}, icons: {}, labels: {}, labelG: null, joyZone: null, joyLabel: null };
+    // Framed keycap labels sit under the touch controls so keyboard players
+    // can see which key each button stands for.
+    this.touch.labelG = this.add.graphics().setDepth(41);
     const mkLabel = (text, color) =>
       this.add
         .text(0, 0, text, {
           fontFamily: FONT,
           fontSize: '10px',
           fontStyle: '900',
-          color,
-          backgroundColor: 'rgba(9, 5, 22, 0.82)',
-          padding: { x: 6, y: 2 }
+          color
         })
         .setOrigin(0.5)
         .setDepth(42)
@@ -1198,6 +1197,7 @@ export class FightScene extends Phaser.Scene {
       this.touch.joyLabel.setVisible(false);
       if (this.touch.joyZone.input) this.touch.joyZone.input.enabled = false;
       this.padG.clear();
+      this.touch.labelG.clear();
       this.keyHint.setVisible(true);
       L.ctl = null;
       return;
@@ -1296,6 +1296,23 @@ export class FightScene extends Phaser.Scene {
       g.arc(c.x, c.y, c.r - 4, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, frac), false);
       g.strokePath();
     };
+
+    // Framed keycap boxes around the key labels under the controls.
+    const lg = this.touch.labelG;
+    lg.clear();
+    const keyBox = (label, color) => {
+      const w = label.width + 8;
+      const h = label.height + 6;
+      const x0 = label.x - w / 2;
+      const y0 = label.y - h / 2;
+      lg.fillStyle(0x070414, 0.86);
+      lg.fillRoundedRect(x0, y0, w, h, 6);
+      lg.lineStyle(1.5, color, 0.85);
+      lg.strokeRoundedRect(x0, y0, w, h, 6);
+    };
+    keyBox(this.touch.joyLabel, 0xb9a8ff);
+    keyBox(this.touch.labels.dodge, 0xff9ad0);
+    keyBox(this.touch.labels.jump, 0x9fe8ff);
 
     // Dodge.
     const dg = ctl.dodge;
@@ -3218,7 +3235,7 @@ export class FightScene extends Phaser.Scene {
     this.tutCursorPrev = null;
     this.tutDummyAtkTimer = 1.8;
     this.tutDummyAimTimer = 2.2;
-    this.tutDummySide = 1;
+    this.tutDummy.reset();
   }
 
   updateTutorial(dt) {
@@ -3266,23 +3283,10 @@ export class FightScene extends Phaser.Scene {
           if (cd < 200) this.tutSwingMoved += cd;
         }
         this.tutCursorPrev = { x: this.swordCursor.x, y: this.swordCursor.y };
-        // The dummy is a slow sparring partner: it swings across you during
-        // the parry, dodge and finish steps, and holds its blade otherwise.
-        const foe = this.sim.fighters[1];
-        const me = this.sim.fighters[0];
-        const dxx = me.x - foe.x;
-        const dzz = me.z - foe.z;
-        const dd = Math.hypot(dxx, dzz) || 1;
-        if (step.id === 'guard' || step.id === 'dodge' || step.id === 'read') {
-          this.tutDummyAtkTimer -= dt;
-          if (this.tutDummyAtkTimer <= 0) {
-            this.tutDummyAtkTimer = 2.6;
-            this.tutDummySide = -this.tutDummySide;
-          }
-          this.sim.setInput(1, 0, 0, dd - 0.15, 1.35, this.tutDummySide * 0.85);
-        } else {
-          this.sim.setInput(1, 0, 0, 0.85, 1.55, 0.55);
-        }
+        // The sparring dummy holds its guard while the player practises
+        // swinging and cutting, and lunges with telegraphed cuts from
+        // alternating sides and heights on the parry and dodge lessons.
+        this.tutDummy.update(dt, this.sim, step.id === 'guard' || step.id === 'dodge');
       }
       // Lessons measured by walking or by sweeping the blade fill their reps
       // as the player keeps at it.
