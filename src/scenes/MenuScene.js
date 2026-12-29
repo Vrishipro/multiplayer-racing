@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20261231p';
-import { bus } from '../bus.js?v=20261231p';
+import { session } from '../session.js?v=20261231q';
+import { bus } from '../bus.js?v=20261231q';
 import {
   prepareOnline,
   startBrowsing,
@@ -16,8 +16,8 @@ import {
   broadcast,
   setMembers,
   hostPeerId
-} from '../net.js?v=20261231p';
-import { iconDataURI } from '../icons.js?v=20261231p';
+} from '../net.js?v=20261231q';
+import { iconDataURI } from '../icons.js?v=20261231q';
 import {
   ARMORS,
   TRIMS,
@@ -26,24 +26,24 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20261231p';
-import { drawKnightPreview } from '../engine3d.js?v=20261231p';
-import * as accounts from '../accounts.js?v=20261231p';
-import { haptic } from '../haptics.js?v=20261231p';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231p';
+} from '../art.js?v=20261231q';
+import { drawKnightPreview } from '../engine3d.js?v=20261231q';
+import * as accounts from '../accounts.js?v=20261231q';
+import { haptic } from '../haptics.js?v=20261231q';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231q';
 import {
   mountGoogleButton,
   onGoogleCredential,
   signInWithApple,
   googleSignInReady,
   appleSignInReady
-} from '../oauth.js?v=20261231p';
-import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231p';
-import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231p';
-import * as cloud from '../cloud.js?v=20261231p';
-import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20261231p';
-import * as friends from '../friends.js?v=20261231p';
-import * as rooms from '../rooms.js?v=20261231p';
+} from '../oauth.js?v=20261231q';
+import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231q';
+import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231q';
+import * as cloud from '../cloud.js?v=20261231q';
+import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20261231q';
+import * as friends from '../friends.js?v=20261231q';
+import * as rooms from '../rooms.js?v=20261231q';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 

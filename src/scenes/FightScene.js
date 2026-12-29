@@ -3,11 +3,11 @@
 // rival's body and ringing off the rival's blade when the two swords meet, in
 // a close over-the-shoulder duel camera with an optional first-person view.
 
-import { session, localIndex } from '../session.js?v=20261231p';
-import { bus } from '../bus.js?v=20261231p';
-import { send, broadcast, closeNet } from '../net.js?v=20261231p';
-import { haptic } from '../haptics.js?v=20261231p';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231p';
+import { session, localIndex } from '../session.js?v=20261231q';
+import { bus } from '../bus.js?v=20261231q';
+import { send, broadcast, closeNet } from '../net.js?v=20261231q';
+import { haptic } from '../haptics.js?v=20261231q';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231q';
 import {
   DuelSim,
   DuelAI,
@@ -27,14 +27,14 @@ import {
   FURY_DAMAGE,
   PARRY_CD,
   mirrorQ
-} from '../duel.js?v=20261231p';
-import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20261231p';
-import { recordResult, getCurrentProfile } from '../accounts.js?v=20261231p';
-import { unlockOmega, unlockBlitz } from '../omega.js?v=20261231p';
-import { iconDataURI } from '../icons.js?v=20261231p';
-import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20261231p';
-import { TutorialCoach } from '../tutorial.js?v=20261231p';
-import { START_X, lineBlocked } from '../arena.js?v=20261231p';
+} from '../duel.js?v=20261231q';
+import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20261231q';
+import { recordResult, getCurrentProfile } from '../accounts.js?v=20261231q';
+import { unlockOmega, unlockBlitz } from '../omega.js?v=20261231q';
+import { iconDataURI } from '../icons.js?v=20261231q';
+import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20261231q';
+import { TutorialCoach } from '../tutorial.js?v=20261231q';
+import { START_X, lineBlocked } from '../arena.js?v=20261231q';
 import {
   FLOOR_Y,
   STANCE_POSES,
@@ -45,7 +45,7 @@ import {
   projectPoint,
   renderWorld,
   paletteFor
-} from '../engine3d.js?v=20261231p';
+} from '../engine3d.js?v=20261231q';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 const FONT = "'Trebuchet MS', 'Avenir Next', system-ui, sans-serif";
@@ -1038,8 +1038,23 @@ export class FightScene extends Phaser.Scene {
   // --- touch controls -------------------------------------------------------
 
   buildTouchControls() {
-    this.touch = { zones: {}, icons: {}, joyZone: null };
-    const mk = (name, iconName, onDown, rotation) => {
+    this.touch = { zones: {}, icons: {}, labels: {}, joyZone: null, joyLabel: null };
+    // Keycap labels sit under the touch controls so keyboard players can see
+    // which key each button stands for.
+    const mkLabel = (text, color) =>
+      this.add
+        .text(0, 0, text, {
+          fontFamily: FONT,
+          fontSize: '10px',
+          fontStyle: '900',
+          color,
+          backgroundColor: 'rgba(9, 5, 22, 0.82)',
+          padding: { x: 6, y: 2 }
+        })
+        .setOrigin(0.5)
+        .setDepth(42)
+        .setVisible(false);
+    const mk = (name, iconName, onDown, rotation, keyText, keyColor) => {
       const zone = this.add.zone(0, 0, 12, 12).setDepth(43).setInteractive({ useHandCursor: true });
       zone.on('pointerdown', (pointer, lx, ly, event) => {
         if (event && event.stopPropagation) event.stopPropagation();
@@ -1050,9 +1065,10 @@ export class FightScene extends Phaser.Scene {
       if (rotation) ic.setRotation(rotation);
       this.touch.zones[name] = zone;
       this.touch.icons[name] = ic;
+      this.touch.labels[name] = mkLabel(keyText, keyColor);
     };
-    mk('dodge', 'icon-chevrons-right', () => this.onDodgePressed());
-    mk('jump', 'icon-arrow-up', () => this.onJumpPressed());
+    mk('dodge', 'icon-chevrons-right', () => this.onDodgePressed(), 0, 'E', '#ffd0ec');
+    mk('jump', 'icon-arrow-up', () => this.onJumpPressed(), 0, 'SPACE', '#c9f2ff');
 
     const jz = this.add.zone(0, 0, 12, 12).setDepth(43).setInteractive({ useHandCursor: true });
     jz.on('pointerdown', (pointer, lx, ly, event) => {
@@ -1062,6 +1078,7 @@ export class FightScene extends Phaser.Scene {
       this.updateJoystick(pointer);
     });
     this.touch.joyZone = jz;
+    this.touch.joyLabel = mkLabel('WASD', '#ded1ff');
 
     this.input.on('pointerdown', (pointer, currentlyOver) => {
       unlockAudio();
@@ -1175,8 +1192,10 @@ export class FightScene extends Phaser.Scene {
         zone.setVisible(false);
         if (zone.input) zone.input.enabled = false;
         this.touch.icons[name].setVisible(false);
+        this.touch.labels[name].setVisible(false);
       }
       this.touch.joyZone.setVisible(false);
+      this.touch.joyLabel.setVisible(false);
       if (this.touch.joyZone.input) this.touch.joyZone.input.enabled = false;
       this.padG.clear();
       this.keyHint.setVisible(true);
@@ -1216,11 +1235,16 @@ export class FightScene extends Phaser.Scene {
     const placeIcon = (icon, c, size) => {
       icon.setVisible(true).setPosition(c.x, c.y).setDisplaySize(size, size);
     };
+    const placeLabel = (label, c, r) => {
+      label.setVisible(true).setPosition(c.x, c.y + r + 9);
+    };
     placeZone(this.touch.joyZone, L.ctl.joy, joyR * 2.35);
+    placeLabel(this.touch.joyLabel, L.ctl.joy, joyR);
     for (const name of names) {
       const c = L.ctl[name];
       placeZone(this.touch.zones[name], c, c.r * 2.12);
       placeIcon(this.touch.icons[name], c, c.r * 1.1);
+      placeLabel(this.touch.labels[name], c, c.r);
     }
   }
 
