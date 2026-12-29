@@ -3,11 +3,11 @@
 // rival's body and ringing off the rival's blade when the two swords meet, in
 // a close over-the-shoulder duel camera with an optional first-person view.
 
-import { session, localIndex } from '../session.js?v=20270101g';
-import { bus } from '../bus.js?v=20270101g';
-import { send, broadcast } from '../net.js?v=20270101g';
-import { haptic } from '../haptics.js?v=20270101g';
-import { sfx, unlockAudio } from '../sfx.js?v=20270101g';
+import { session, localIndex } from '../session.js?v=20270101h';
+import { bus } from '../bus.js?v=20270101h';
+import { send, broadcast } from '../net.js?v=20270101h';
+import { haptic } from '../haptics.js?v=20270101h';
+import { sfx, unlockAudio } from '../sfx.js?v=20270101h';
 import {
   DuelSim,
   DuelAI,
@@ -27,14 +27,14 @@ import {
   FURY_DAMAGE,
   PARRY_CD,
   mirrorQ
-} from '../duel.js?v=20270101g';
-import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20270101g';
-import { recordResult, getCurrentProfile } from '../accounts.js?v=20270101g';
-import { unlockOmega, unlockBlitz } from '../omega.js?v=20270101g';
-import { iconDataURI } from '../icons.js?v=20270101g';
-import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20270101g';
-import { TutorialCoach, SparringDummy } from '../tutorial.js?v=20270101g';
-import { START_X, lineBlocked } from '../arena.js?v=20270101g';
+} from '../duel.js?v=20270101h';
+import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20270101h';
+import { recordResult, getCurrentProfile } from '../accounts.js?v=20270101h';
+import { unlockOmega, unlockBlitz } from '../omega.js?v=20270101h';
+import { iconDataURI } from '../icons.js?v=20270101h';
+import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20270101h';
+import { TutorialCoach, SparringDummy } from '../tutorial.js?v=20270101h';
+import { START_X, lineBlocked } from '../arena.js?v=20270101h';
 import {
   FLOOR_Y,
   STANCE_POSES,
@@ -45,7 +45,7 @@ import {
   projectPoint,
   renderWorld,
   paletteFor
-} from '../engine3d.js?v=20270101g';
+} from '../engine3d.js?v=20270101h';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 const FONT = "'Trebuchet MS', 'Avenir Next', system-ui, sans-serif";
@@ -263,13 +263,13 @@ export class FightScene extends Phaser.Scene {
     this.groundG = this.add.graphics().setDepth(2.06);
     this.vignette = this.add.image(0, 0, 'fx-vignette').setDepth(3.5).setAlpha(0.64);
     this.ambient = null;
-    this.arenaData = getArenaData();
-    this.arenaPolys = this.arenaData.polys;
-    this.cam = null;
     // Graphics presets: 'standard', 'high' or 'ultra'.
     this.graphicsMode = session.graphics === 'ultra' ? 'ultra' : session.graphics === 'high' ? 'high' : 'standard';
     this.highGraphics = this.graphicsMode !== 'standard';
     this.ultraGraphics = this.graphicsMode === 'ultra';
+    this.arenaData = getArenaData(this.ultraGraphics);
+    this.arenaPolys = this.arenaData.polys;
+    this.cam = null;
     // Dynamic lights: glowing blades, the deck core and (on high) arena neon.
     this.lights = [0, 1, 2, 3, 4, 5, 6].map(() => ({ x: 0, y: 0, z: 0, r: 0, i: 0, c: [1, 1, 1] }));
     this.staticLights = this.arenaData.glows
@@ -422,6 +422,21 @@ export class FightScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(35)
       .setVisible(false);
+    // Live frame-rate readout, refreshed twice a second.
+    this.fpsText = this.add
+      .text(0, 0, '', {
+        fontFamily: FONT,
+        fontSize: '10px',
+        fontStyle: '800',
+        color: '#9fe8ff',
+        backgroundColor: 'rgba(9, 5, 22, 0.55)',
+        padding: { x: 6, y: 2 }
+      })
+      .setOrigin(0.5, 0)
+      .setDepth(41)
+      .setAlpha(0.85);
+    this.fpsAccum = 0;
+    this.fpsFrames = 0;
     this.keyHint = this.add
       .text(
         0,
@@ -678,6 +693,8 @@ export class FightScene extends Phaser.Scene {
     this.tipText.setPosition(W / 2, arenaBottom - 16);
     this.tipText.setWordWrapWidth(Math.min(W - 24, 430));
     this.tipText.setFontSize(`${Math.round(Math.max(10, Math.min(12, W * 0.029)))}px`);
+    this.fpsText.setPosition(W / 2, arenaBottom + 8);
+    this.fpsText.setFontSize(`${Math.round(Math.max(9, Math.min(11, W * 0.027)))}px`);
 
     this.keyHint.setText(
       this.gridMode
@@ -2698,6 +2715,7 @@ export class FightScene extends Phaser.Scene {
     const cam = this.cam;
     cam.quality = this.ultraGraphics ? 2 : this.highGraphics ? 1 : 0;
     cam.ultra = this.ultraGraphics;
+    cam.time = time / 1000;
     const arenaKey =
       Math.round(cam.pos.x * 40) +
       ',' +
@@ -3297,7 +3315,21 @@ export class FightScene extends Phaser.Scene {
 
   // --- game loop ------------------------------------------------------------
 
+  /// Live frame-rate readout (and the graphics level in use), refreshed twice
+  /// a second so it barely costs anything.
+  updateFps(delta) {
+    this.fpsAccum += delta;
+    this.fpsFrames += 1;
+    if (this.fpsAccum < 500) return;
+    const fps = Math.round((this.fpsFrames * 1000) / this.fpsAccum);
+    const tag = this.graphicsMode === 'ultra' ? 'ULTRA' : this.graphicsMode === 'high' ? 'HIGH' : 'STD';
+    this.fpsText.setText(`${fps} FPS · ${tag}`);
+    this.fpsAccum = 0;
+    this.fpsFrames = 0;
+  }
+
   update(time, delta) {
+    this.updateFps(delta);
     const dt = Math.min(delta, 50) / 1000;
     // Every duel runs at a readable fencing tempo; readable swings, parries and
     // clashes stay in sync because the simulation, tweens and timers share it.

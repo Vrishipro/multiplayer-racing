@@ -3,8 +3,8 @@
 // the same colour loadouts the customization screen edits. Polygons are
 // depth-sorted and painted into a Phaser Graphics object each frame.
 
-import { ARMORS, TRIMS, CAPES, GLOWS, BLADES, normalizeLoadout } from './art.js?v=20270101g';
-import { ARENA_RADIUS, OBSTACLES } from './arena.js?v=20270101g';
+import { ARMORS, TRIMS, CAPES, GLOWS, BLADES, normalizeLoadout } from './art.js?v=20270101h';
+import { ARENA_RADIUS, OBSTACLES } from './arena.js?v=20270101h';
 
 export const FLOOR_Y = 0.34;
 const TAU = Math.PI * 2;
@@ -92,8 +92,16 @@ function shadePack(poly, depth, cam, wx, wy, wz, useLights) {
   let b;
   const quality = cam.quality || 0;
   if (poly.emissive) {
-    const gain = quality > 1 ? 1.22 : quality ? 1.16 : 1.06;
-    const lift = quality > 1 ? 26 : quality ? 20 : 12;
+    let gain = quality > 1 ? 1.22 : quality ? 1.16 : 1.06;
+    let lift = quality > 1 ? 26 : quality ? 20 : 12;
+    if (quality > 1 && cam.time !== undefined) {
+      // Ultra: the neon breathes and occasionally flickers like real tubes.
+      const phase = (poly.nx * 12.9898 + poly.nz * 78.233 + (poly.bias || 0) * 5.1) % 6.2832;
+      const breathe = 0.9 + 0.1 * Math.sin(cam.time * 2.3 + phase);
+      const flick = Math.sin(cam.time * 13.7 + phase * 3.1) > 0.94 ? 0.82 : 1;
+      gain *= breathe * flick;
+      lift *= breathe;
+    }
     r = rgb[0] * gain + lift;
     g = rgb[1] * gain + lift;
     b = rgb[2] * gain + lift + 4;
@@ -569,7 +577,7 @@ function buildArena() {
   return { polys: out, torches };
 }
 
-function buildCyberArena() {
+function buildCyberArena(ultra) {
   const out = [];
   const glows = [];
   const R = 10.3;
@@ -753,12 +761,97 @@ function buildCyberArena() {
     glows.push({ x: cx, y, z: cz, color: col, size: 2.6, alpha: 0.36 });
   }
 
+  if (ultra) {
+    // Ultra graphics: a second, taller skyline behind the first, lit windows
+    // on the near towers and a busier stream of flying traffic.
+    for (let k = 0; k < 12; k++) {
+      const ang = (k / 12) * TAU + 0.31;
+      const rad = 44 + (k % 4) * 6;
+      const w = 5 + ((k * 3) % 3) * 1.4;
+      const h = 20 + ((k * 7) % 5) * 5;
+      const cx = Math.cos(ang) * rad;
+      const cz = Math.sin(ang) * rad;
+      const radX = Math.cos(ang);
+      const radZ = Math.sin(ang);
+      const color = buildingColors[(k + 2) % buildingColors.length];
+      const neon = neonPalette[(k + 1) % neonPalette.length];
+      lb(out, cx, -2, cz, cx, h, cz, w / 2, w / 2, color, { caps: false, bias: 0.14 });
+      lb(out, cx, h, cz, cx, h + 3.2, cz, w * 0.24, w * 0.24, 0x0e142c, { bias: 0.14 });
+      const fx = cx - radX * (w / 2 + 0.04);
+      const fz = cz - radZ * (w / 2 + 0.04);
+      lb(out, fx, h * 0.25, fz, fx, h * 0.92, fz, 0.11, 0.11, neon, {
+        caps: false,
+        emissive: true,
+        alpha: 0.6,
+        bias: 0.1
+      });
+      glows.push({ x: cx, y: h + 3.4, z: cz, color: neon, size: 5.5, alpha: 0.3 });
+    }
+    for (let k = 0; k < count; k++) {
+      const ang = (k / count) * TAU + 0.17;
+      const rad = 20 + ((k * 7) % 5) * 3.0;
+      const w = 2.5 + ((k * 5) % 4) * 0.8;
+      const h = 9 + ((k * 11) % 6) * 3.6;
+      const cx = Math.cos(ang) * rad;
+      const cz = Math.sin(ang) * rad;
+      const radX = Math.cos(ang);
+      const radZ = Math.sin(ang);
+      const tanX = -radZ;
+      const tanZ = radX;
+      const sx = cx - radX * (w / 2 + 0.05);
+      const sz = cz - radZ * (w / 2 + 0.05);
+      const winColor = k % 2 === 0 ? 0xffe1a8 : 0x9fe8ff;
+      for (let row = 0; row < 6; row++) {
+        if ((k * 7 + row * 13) % 5 === 0) continue;
+        const wy = 2.6 + row * ((h - 3.4) / 6.4);
+        const halfW2 = w * (0.16 + ((k + row) % 3) * 0.06);
+        const off = (((k * 3 + row * 5) % 5) - 2) * w * 0.13;
+        const c0x = sx + tanX * off;
+        const c0z = sz + tanZ * off;
+        const quad = [
+          vec(c0x - tanX * halfW2, wy, c0z - tanZ * halfW2),
+          vec(c0x - tanX * halfW2, wy + 0.34, c0z - tanZ * halfW2),
+          vec(c0x + tanX * halfW2, wy + 0.34, c0z + tanZ * halfW2),
+          vec(c0x + tanX * halfW2, wy, c0z + tanZ * halfW2)
+        ];
+        addFace(out, quad, -radX, 0, -radZ, winColor, {
+          doubleSided: true,
+          bias: 0.05,
+          emissive: true,
+          alpha: 0.55
+        });
+      }
+    }
+    for (let k = 6; k < 12; k++) {
+      const ang = k * 1.04 + 0.42;
+      const rad = 15.5 + (k % 3) * 5.0;
+      const y = 8.5 + (k % 4) * 2.6;
+      const cx = Math.cos(ang) * rad;
+      const cz = Math.sin(ang) * rad;
+      const tanX = -Math.sin(ang);
+      const tanZ = Math.cos(ang);
+      const col = k % 2 === 0 ? 0xff4fd8 : 0x4ff2ff;
+      lb(out, cx - tanX * 0.9, y, cz - tanZ * 0.9, cx + tanX * 0.9, y, cz + tanZ * 0.9, 0.07, 0.07, col, {
+        caps: false,
+        emissive: true,
+        alpha: 0.8
+      });
+      glows.push({ x: cx, y, z: cz, color: col, size: 2.8, alpha: 0.32 });
+    }
+  }
+
   glows.push({ x: 0, y: floorY + 0.28, z: 0, color: 0x4ff2ff, size: 5.5, alpha: 0.22 });
   return { polys: out, glows };
 }
 
-export function getArenaData() {
-  if (!arenaCache) arenaCache = buildCyberArena();
+let arenaUltraCache = null;
+
+export function getArenaData(ultra) {
+  if (ultra) {
+    if (!arenaUltraCache) arenaUltraCache = buildCyberArena(true);
+    return arenaUltraCache;
+  }
+  if (!arenaCache) arenaCache = buildCyberArena(false);
   return arenaCache;
 }
 
@@ -953,6 +1046,7 @@ export function renderWorld(g, cam, arenaProjected, fighters, time) {
     const f = fighters[i];
     // The first-person weapon is drawn by the HUD layer; skip the local body.
     if (f.fpMode) continue;
+    f.ultra = !!cam.ultra;
     if (!reflPolys) {
       buildKnightPolygons(worldPolys, f, time);
       continue;
@@ -1363,6 +1457,44 @@ export function buildKnightLocal(f, time) {
     alpha: 0.9,
     bias: -0.025
   });
+  if (f.ultra) {
+    // Ultra graphics: extra plating, glow strips and deeper cape folds so the
+    // fighters carry noticeably more detail than on the lower settings.
+    lb(out, 0.274, 1.3, -0.16, 0.274, 1.3, 0.16, 0.022, 0.024, trim.light, { bias: -0.05 });
+    lb(out, 0.262, 1.56, -0.15, 0.262, 1.56, 0.15, 0.02, 0.022, trim.base, { bias: -0.05 });
+    for (const s of [-1, 1]) {
+      lb(out, 0.02, 1.2, s * 0.262, 0.03, 1.52, s * 0.262, 0.016, 0.016, glow.base, {
+        emissive: true,
+        alpha: 0.6,
+        bias: -0.035
+      });
+      lb(out, -0.29, 1.36, s * 0.08, -0.29, 1.6, s * 0.08, 0.014, 0.014, glow.light, {
+        emissive: true,
+        alpha: 0.65,
+        bias: -0.035
+      });
+      lb(out, 0.02, 1.63, s * 0.59, 0.02, 1.63, s * 0.53, 0.045, 0.02, glow.light, {
+        emissive: true,
+        alpha: 0.6,
+        bias: -0.03
+      });
+      lb(out, -0.2, 1.5, s * 0.11, -0.46 - sway * 0.4, 0.72, s * (0.13 + sway * 0.25), 0.13, 0.018, cape.dark, {
+        side: vec(0, 0, 1),
+        bias: 0.42
+      });
+    }
+    // Helmet brow trim above the visor and a pale cheek guard each side.
+    lb(out, 0.245, 2.125, -0.12, 0.245, 2.125, 0.12, 0.02, 0.022, trim.light, { bias: -0.045 });
+    for (const s of [-1, 1]) {
+      lb(out, 0.15, 1.9, s * 0.19, 0.2, 1.87, s * 0.175, 0.038, 0.032, armor.light, { bias: -0.035 });
+      lb(out, 0.3, 0.6, s * 0.19, 0.31, 0.55, s * 0.19, 0.026, 0.024, glow.base, {
+        emissive: true,
+        alpha: 0.55,
+        bias: -0.03
+      });
+    }
+    lb(out, 0.36, 0.208, 0.2, 0.52, 0.208, 0.2, 0.018, 0.018, trim.base, { bias: -0.04 });
+  }
   return out;
 }
 
