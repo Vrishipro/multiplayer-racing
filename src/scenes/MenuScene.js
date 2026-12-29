@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20261231u';
-import { bus } from '../bus.js?v=20261231u';
+import { session } from '../session.js?v=20261231v';
+import { bus } from '../bus.js?v=20261231v';
 import {
   prepareOnline,
   startBrowsing,
@@ -25,8 +25,8 @@ import {
   stepDownAsHost,
   releaseRoomSoon,
   connectionIds
-} from '../net.js?v=20261231u';
-import { iconDataURI } from '../icons.js?v=20261231u';
+} from '../net.js?v=20261231v';
+import { iconDataURI } from '../icons.js?v=20261231v';
 import {
   ARMORS,
   TRIMS,
@@ -35,24 +35,24 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20261231u';
-import { drawKnightPreview } from '../engine3d.js?v=20261231u';
-import * as accounts from '../accounts.js?v=20261231u';
-import { haptic } from '../haptics.js?v=20261231u';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231u';
+} from '../art.js?v=20261231v';
+import { drawKnightPreview } from '../engine3d.js?v=20261231v';
+import * as accounts from '../accounts.js?v=20261231v';
+import { haptic } from '../haptics.js?v=20261231v';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231v';
 import {
   mountGoogleButton,
   onGoogleCredential,
   signInWithApple,
   googleSignInReady,
   appleSignInReady
-} from '../oauth.js?v=20261231u';
-import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231u';
-import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231u';
-import * as cloud from '../cloud.js?v=20261231u';
-import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20261231u';
-import * as friends from '../friends.js?v=20261231u';
-import * as rooms from '../rooms.js?v=20261231u';
+} from '../oauth.js?v=20261231v';
+import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231v';
+import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231v';
+import * as cloud from '../cloud.js?v=20261231v';
+import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20261231v';
+import * as friends from '../friends.js?v=20261231v';
+import * as rooms from '../rooms.js?v=20261231v';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
@@ -248,6 +248,7 @@ export class MenuScene extends Phaser.Scene {
     this.migrationClaim = null;
     this.ghostTimer = null;
     this.steppingDown = false;
+    this.roomNameDraft = null;
     this.socialSig = '';
     this.dmSig = '';
     this.starting = false;
@@ -562,6 +563,14 @@ export class MenuScene extends Phaser.Scene {
     } else if (this.screen === 'online' && this.netPhase === 'lobby') {
       const chatForm = this.root.querySelector('#chat-form');
       if (chatForm) chatForm.addEventListener('submit', (event) => this.submitChat(event));
+      const nameForm = this.root.querySelector('#room-name-form');
+      if (nameForm) nameForm.addEventListener('submit', (event) => this.submitRoomName(event));
+      const nameInput = this.root.querySelector('#room-name-input');
+      if (nameInput) {
+        nameInput.addEventListener('input', () => {
+          this.roomNameDraft = nameInput.value;
+        });
+      }
       this.refreshChatBox();
     } else if (this.screen === 'customize') {
       const canvas = this.root.querySelector('#fighter-preview');
@@ -1231,6 +1240,7 @@ export class MenuScene extends Phaser.Scene {
   }
 
   openFriends() {
+    prepareOnline();
     this.screen = 'friends';
     this.friendsError = '';
     this.social = null;
@@ -1576,6 +1586,7 @@ export class MenuScene extends Phaser.Scene {
   leaveOnline() {
     this.cancelMigration();
     this.cancelGhostPrune();
+    this.roomNameDraft = null;
     // Host: hand the room to the player who has been in it longest before
     // letting go of it.
     const handed = this.hostRoom ? this.handOverHost(true) : null;
@@ -1785,7 +1796,7 @@ export class MenuScene extends Phaser.Scene {
           </span>`;
         return `<div class="room-row${inBattle ? ' busy' : ''}">
           <span class="room-main">
-            <b>${esc(r.hostName || 'Host')}'s room</b>
+            <b>${esc(r.name || `${r.hostName || 'Host'}'s room`)}</b>
             <small><i class="team-dot orange"></i>${c0} Orange · <i class="team-dot white"></i>${c1} White · ${players.length}/${MAX_ROOM_PLAYERS}</small>
             ${tags}
           </span>
@@ -1856,10 +1867,18 @@ export class MenuScene extends Phaser.Scene {
         <div class="card-title">
           <div class="title-badge">${icon('users', '#ff9d4d', 24)}</div>
           <div>
-            <h2>${esc(room.hostName)}'s Room</h2>
+            <h2>${esc(room.name || `${room.hostName}'s Room`)}</h2>
             <p class="muted">${room.public ? 'Public room' : 'Private room'} · ${players.length}/${MAX_ROOM_PLAYERS} fighters</p>
           </div>
         </div>
+        ${
+          isHost
+            ? `<form id="room-name-form" class="inline-form room-name-form" novalidate>
+                 <input id="room-name-input" name="roomname" type="text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Room name" value="${esc(this.roomNameDraft !== null ? this.roomNameDraft : room.name || '')}">
+                 <button class="btn btn-ghost" type="submit">${icon('pencil', '#ffd166', 16)} Rename</button>
+               </form>`
+            : ''
+        }
         ${codeBox}
         <div class="lobby-status" id="net-message">${
           this.migrating === 'claim'
@@ -2046,6 +2065,7 @@ export class MenuScene extends Phaser.Scene {
     if (!r) return null;
     return {
       code: r.code,
+      name: String(r.name || '').slice(0, 24),
       public: !!r.public,
       hostName: r.hostName,
       status: r.status || 'lobby',
@@ -2241,6 +2261,7 @@ export class MenuScene extends Phaser.Scene {
     ];
     this.hostRoom = {
       code: room.code || '',
+      name: room.name || `${this.profile.username}'s room`,
       public: !!room.public,
       hostName: this.profile.username,
       status: 'lobby',
@@ -2361,6 +2382,7 @@ export class MenuScene extends Phaser.Scene {
     this.roomCode = data.code;
     this.hostRoom = {
       code: data.code,
+      name: `${this.profile.username}'s room`,
       public: !!data.public,
       hostName: this.profile.username,
       status: 'lobby',
@@ -2621,6 +2643,29 @@ export class MenuScene extends Phaser.Scene {
       input.value = '';
       input.focus();
     }
+  }
+
+  /// Host: gives the room a name of their choosing, which everyone in the
+  /// room and the public room list see.
+  submitRoomName(event) {
+    event.preventDefault();
+    if (!this.hostRoom || this.netPhase !== 'lobby') return;
+    const input = event.currentTarget.elements.roomname;
+    const raw = String(input ? input.value : '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 24);
+    this.roomNameDraft = null;
+    if (!raw) {
+      this.showToast('Type a name for the room first.');
+      return;
+    }
+    this.hostRoom.name = raw;
+    this.broadcastRoom();
+    haptic('tick');
+    sfx('tap');
+    this.render();
+    this.showToast(`Room renamed to "${raw}".`);
   }
 
   /// Hosts show their line and broadcast it; clients send it up to the host,

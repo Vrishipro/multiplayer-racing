@@ -9,7 +9,7 @@
 // fromId), 'netConnOpened' {id}, 'netConnClosed' {id}, 'netClosed',
 // 'netError' {message}, 'rooms' (array of public rooms).
 
-import { bus } from './bus.js?v=20261231u';
+import { bus } from './bus.js?v=20261231v';
 
 const PREFIX = 'bq4-';
 const PUB_PREFIX = 'bq4pub-';
@@ -211,6 +211,7 @@ function dropSlot(slotId) {
 }
 
 function connectSlot(slotId, peer) {
+  if (!peer || peer.destroyed || !peer.open) return;
   let conn;
   try {
     conn = peer.connect(slotId, { reliable: true });
@@ -253,6 +254,18 @@ function connectSlot(slotId, peer) {
 export function refreshRooms(force = false) {
   if (net.role === 'host' || net.role === 'client') return;
   const peer = ensureBrowsePeer();
+  if (!peer.open) {
+    // The signalling peer is still connecting: scan as soon as it is up,
+    // because dialling a slot before then would never open.
+    if (!peer._roomWait) {
+      peer._roomWait = true;
+      peer.once('open', () => {
+        peer._roomWait = false;
+        if (net.browsing && net.role !== 'host' && net.role !== 'client') refreshRooms(true);
+      });
+    }
+    return;
+  }
   const now = Date.now();
   for (let slot = 1; slot <= SLOT_COUNT; slot++) {
     const slotId = PUB_PREFIX + slot;
@@ -476,23 +489,44 @@ export function joinRoom(target, profile) {
   net.roomPeerId = peerId;
   net.code = isPubCode ? clean : directPeer ? 'PUB' + clean.slice(PUB_PREFIX.length) : clean.slice(PREFIX.length);
 
-  let conn = reuse;
-  if (!conn) {
-    const peer = ensureBrowsePeer();
+  if (reuse) {
+    net.hostConn = reuse;
+    bindClientConn(reuse, peerId, profile);
+    return;
+  }
+  const peer = ensureBrowsePeer();
+  const begin = () => {
+    if (net.joining !== peerId || net.role !== 'client') return;
+    let conn = null;
     try {
       conn = peer.connect(peerId, { reliable: true });
     } catch (error) {
       conn = null;
     }
-  }
-  if (!conn) {
-    net.role = null;
-    net.joining = null;
-    bus.emit('netError', { message: 'Could not open a connection.' });
+    if (!conn) {
+      net.role = null;
+      net.joining = null;
+      bus.emit('netError', { message: 'Could not open a connection.' });
+      return;
+    }
+    net.hostConn = conn;
+    bindClientConn(conn, peerId, profile);
+  };
+  if (peer.open) {
+    begin();
     return;
   }
-  net.hostConn = conn;
-  bindClientConn(conn, peerId, profile);
+  // The signalling peer may still be connecting (for example the first time
+  // this device joins a room): wait for it before dialling the room, or the
+  // connection would never open.
+  peer.once('open', begin);
+  setTimeout(() => {
+    if (net.joining === peerId && net.role === 'client' && !net.hostConn && !peer.open) {
+      net.role = null;
+      net.joining = null;
+      bus.emit('netError', { message: describe({ type: 'network' }) });
+    }
+  }, 8000);
 }
 
 // --- messaging --------------------------------------------------------------
@@ -726,6 +760,24 @@ export function rejoinRoom(peerId, profile, opts = {}) {
     const peer = ensureBrowsePeer();
     if (!peer || peer.destroyed) {
       setTimeout(attempt, interval);
+      return;
+    }
+    if (!peer.open) {
+      // Wait for the signalling peer to come up before dialling again.
+      let waited = false;
+      const onOpen = () => {
+        if (waited) return;
+        waited = true;
+        peer.off('open', onOpen);
+        if (net.rejoinToken === token) attempt();
+      };
+      peer.once('open', onOpen);
+      setTimeout(() => {
+        if (waited) return;
+        waited = true;
+        peer.off('open', onOpen);
+        if (net.rejoinToken === token) setTimeout(attempt, interval);
+      }, 1500);
       return;
     }
     let conn = null;

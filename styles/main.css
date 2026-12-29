@@ -1685,6 +1685,15 @@ kbd {
   margin: 6px 0 2px;
 }
 
+.room-name-form {
+  margin: 4px 0 2px;
+}
+
+.room-name-form input {
+  flex: 1;
+  min-width: 0;
+}
+
 .pill.me {
   background: rgba(79, 242, 255, 0.2);
   border-color: rgba(79, 242, 255, 0.5);
