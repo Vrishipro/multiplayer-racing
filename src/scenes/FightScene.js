@@ -3,11 +3,11 @@
 // rival's body and ringing off the rival's blade when the two swords meet, in
 // a close over-the-shoulder duel camera with an optional first-person view.
 
-import { session, localIndex } from '../session.js?v=20270101h';
-import { bus } from '../bus.js?v=20270101h';
-import { send, broadcast } from '../net.js?v=20270101h';
-import { haptic } from '../haptics.js?v=20270101h';
-import { sfx, unlockAudio } from '../sfx.js?v=20270101h';
+import { session, localIndex } from '../session.js?v=20270301d';
+import { bus } from '../bus.js?v=20270301d';
+import { send, broadcast } from '../net.js?v=20270301d';
+import { haptic } from '../haptics.js?v=20270301d';
+import { sfx, unlockAudio } from '../sfx.js?v=20270301d';
 import {
   DuelSim,
   DuelAI,
@@ -27,14 +27,14 @@ import {
   FURY_DAMAGE,
   PARRY_CD,
   mirrorQ
-} from '../duel.js?v=20270101h';
-import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20270101h';
-import { recordResult, getCurrentProfile } from '../accounts.js?v=20270101h';
-import { unlockOmega, unlockBlitz } from '../omega.js?v=20270101h';
-import { iconDataURI } from '../icons.js?v=20270101h';
-import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20270101h';
-import { TutorialCoach, SparringDummy } from '../tutorial.js?v=20270101h';
-import { START_X, lineBlocked } from '../arena.js?v=20270101h';
+} from '../duel.js?v=20270301d';
+import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20270301d';
+import { recordResult, getCurrentProfile } from '../accounts.js?v=20270301d';
+import { unlockOmega, unlockBlitz } from '../omega.js?v=20270301d';
+import { iconDataURI } from '../icons.js?v=20270301d';
+import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20270301d';
+import { TutorialCoach, SparringDummy } from '../tutorial.js?v=20270301d';
+import { START_X, lineBlocked } from '../arena.js?v=20270301d';
 import {
   FLOOR_Y,
   STANCE_POSES,
@@ -45,7 +45,7 @@ import {
   projectPoint,
   renderWorld,
   paletteFor
-} from '../engine3d.js?v=20270101h';
+} from '../engine3d.js?v=20270301d';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 const FONT = "'Trebuchet MS', 'Avenir Next', system-ui, sans-serif";
@@ -169,9 +169,12 @@ export class FightScene extends Phaser.Scene {
       session.aiLevel === 'blitz' ? 'blitz' : session.aiLevel === 'omega' ? 'omega' : 'normal';
     if (this.mode === 'ai' && !this.tutorial) {
       this.ai = this.gridMode ? new DuelAIGrid(aiLevel) : new DuelAI(aiLevel);
+      // Every robot is a little quicker on its feet than a human fighter, and
       // Blitz, the ultra-fast robot, moves, turns its blade and dashes far
-      // quicker than any other fighter.
+      // quicker than any other.
       if (aiLevel === 'blitz') this.sim.setQuickness(1, 1.5, 1.55, 0.55);
+      else if (aiLevel === 'omega') this.sim.setQuickness(1, 1.24, 1.36, 0.74);
+      else this.sim.setQuickness(1, 1.12, 1.2, 0.86);
     } else {
       this.ai = null;
     }
@@ -3663,6 +3666,9 @@ export class FightScene extends Phaser.Scene {
     this.sim.endless = false;
     const level = session.aiLevel === 'blitz' ? 'blitz' : session.aiLevel === 'omega' ? 'omega' : 'normal';
     this.ai = this.gridMode ? new DuelAIGrid(level) : new DuelAI(level);
+    if (level === 'blitz') this.sim.setQuickness(1, 1.5, 1.55, 0.55);
+    else if (level === 'omega') this.sim.setQuickness(1, 1.24, 1.36, 0.74);
+    else this.sim.setQuickness(1, 1.12, 1.2, 0.86);
     this.profiles[1] = {
       username: 'Computer',
       loadout: this.profiles[1].loadout,

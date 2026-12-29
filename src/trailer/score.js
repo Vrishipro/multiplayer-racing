@@ -3,7 +3,7 @@
 // made from oscillators and filtered noise, and every sound is scheduled at
 // an absolute time shared with the picture.
 
-import { T } from './script.js?v=20270301a';
+import { T } from './script.js?v=20270301d';
 
 const BEAT = 0.5; // 120 BPM
 

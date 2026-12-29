@@ -13,8 +13,8 @@ import {
   renderWorld,
   paletteFor,
   localToWorld
-} from '../engine3d.js?v=20270101h';
-import { ARMORS, TRIMS, CAPES, GLOWS, BLADES } from '../art.js?v=20270101h';
+} from '../engine3d.js?v=20270301d';
+import { ARMORS, TRIMS, CAPES, GLOWS, BLADES } from '../art.js?v=20270301d';
 import {
   DURATION,
   T,
@@ -27,7 +27,7 @@ import {
   HERO,
   RIVAL,
   shotAt
-} from './script.js?v=20270301a';
+} from './script.js?v=20270301d';
 
 export const DW = 1280;
 export const DH = 720;
