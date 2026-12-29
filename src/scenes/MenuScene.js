@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20261231v';
-import { bus } from '../bus.js?v=20261231v';
+import { session } from '../session.js?v=20261231w';
+import { bus } from '../bus.js?v=20261231w';
 import {
   prepareOnline,
   startBrowsing,
@@ -25,8 +25,8 @@ import {
   stepDownAsHost,
   releaseRoomSoon,
   connectionIds
-} from '../net.js?v=20261231v';
-import { iconDataURI } from '../icons.js?v=20261231v';
+} from '../net.js?v=20261231w';
+import { iconDataURI } from '../icons.js?v=20261231w';
 import {
   ARMORS,
   TRIMS,
@@ -35,24 +35,24 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20261231v';
-import { drawKnightPreview } from '../engine3d.js?v=20261231v';
-import * as accounts from '../accounts.js?v=20261231v';
-import { haptic } from '../haptics.js?v=20261231v';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231v';
+} from '../art.js?v=20261231w';
+import { drawKnightPreview } from '../engine3d.js?v=20261231w';
+import * as accounts from '../accounts.js?v=20261231w';
+import { haptic } from '../haptics.js?v=20261231w';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231w';
 import {
   mountGoogleButton,
   onGoogleCredential,
   signInWithApple,
   googleSignInReady,
   appleSignInReady
-} from '../oauth.js?v=20261231v';
-import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231v';
-import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231v';
-import * as cloud from '../cloud.js?v=20261231v';
-import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20261231v';
-import * as friends from '../friends.js?v=20261231v';
-import * as rooms from '../rooms.js?v=20261231v';
+} from '../oauth.js?v=20261231w';
+import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231w';
+import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231w';
+import * as cloud from '../cloud.js?v=20261231w';
+import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20261231w';
+import * as friends from '../friends.js?v=20261231w';
+import * as rooms from '../rooms.js?v=20261231w';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
@@ -637,7 +637,7 @@ export class MenuScene extends Phaser.Scene {
     return `
       <section class="hero">
         <div class="kicker">${icon('swords', '#ffd166', 15)} 3D SWORD DUEL</div>
-        <h1><span>BLADE</span><strong>QUADRANTS</strong></h1>
+        <h1><span>BLADE</span><strong>CLASH</strong></h1>
         <p class="tagline">A neon arena and a blade that follows your pointer. Sweep it through your rival to cut. Catch their blade with yours to block.</p>
       </section>
       <section class="menu-card home-card">

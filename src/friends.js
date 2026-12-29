@@ -6,8 +6,8 @@
 // room on their profiles row. On-device accounts share one local social store
 // on this device instead. Both backends answer the same calls.
 
-import * as cloud from './cloud.js?v=20261231v';
-import * as accounts from './accounts.js?v=20261231v';
+import * as cloud from './cloud.js?v=20261231w';
+import * as accounts from './accounts.js?v=20261231w';
 
 const LOCAL_KEY = 'bladequad.social.v1';
 const PRESENCE_MS = 3 * 60 * 1000;
