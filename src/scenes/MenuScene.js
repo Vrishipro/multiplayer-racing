@@ -3072,7 +3072,7 @@ export class MenuScene extends Phaser.Scene {
         haptic('tick');
         sfx('tap');
         // The trailer is its own page beside the game.
-        window.location.href = 'trailer.html?v=20270301a';
+        window.location.href = 'trailer.html?v=20270301b';
         break;
       case 'online':
         this.openOnline();
