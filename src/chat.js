@@ -5,7 +5,7 @@
 // {t:'chat', name, text} to everyone in the room (the sender included, so
 // every device shows exactly one copy).
 
-import { bus } from './bus.js?v=20261231r';
+import { bus } from './bus.js?v=20261231s';
 
 const MAX_LINES = 60;
 const MAX_LENGTH = 140;

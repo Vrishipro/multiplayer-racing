@@ -3,11 +3,11 @@
 // rival's body and ringing off the rival's blade when the two swords meet, in
 // a close over-the-shoulder duel camera with an optional first-person view.
 
-import { session, localIndex } from '../session.js?v=20261231r';
-import { bus } from '../bus.js?v=20261231r';
-import { send, broadcast, closeNet } from '../net.js?v=20261231r';
-import { haptic } from '../haptics.js?v=20261231r';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231r';
+import { session, localIndex } from '../session.js?v=20261231s';
+import { bus } from '../bus.js?v=20261231s';
+import { send, broadcast, closeNet } from '../net.js?v=20261231s';
+import { haptic } from '../haptics.js?v=20261231s';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231s';
 import {
   DuelSim,
   DuelAI,
@@ -27,14 +27,14 @@ import {
   FURY_DAMAGE,
   PARRY_CD,
   mirrorQ
-} from '../duel.js?v=20261231r';
-import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20261231r';
-import { recordResult, getCurrentProfile } from '../accounts.js?v=20261231r';
-import { unlockOmega, unlockBlitz } from '../omega.js?v=20261231r';
-import { iconDataURI } from '../icons.js?v=20261231r';
-import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20261231r';
-import { TutorialCoach, SparringDummy } from '../tutorial.js?v=20261231r';
-import { START_X, lineBlocked } from '../arena.js?v=20261231r';
+} from '../duel.js?v=20261231s';
+import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20261231s';
+import { recordResult, getCurrentProfile } from '../accounts.js?v=20261231s';
+import { unlockOmega, unlockBlitz } from '../omega.js?v=20261231s';
+import { iconDataURI } from '../icons.js?v=20261231s';
+import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20261231s';
+import { TutorialCoach, SparringDummy } from '../tutorial.js?v=20261231s';
+import { START_X, lineBlocked } from '../arena.js?v=20261231s';
 import {
   FLOOR_Y,
   STANCE_POSES,
@@ -45,7 +45,7 @@ import {
   projectPoint,
   renderWorld,
   paletteFor
-} from '../engine3d.js?v=20261231r';
+} from '../engine3d.js?v=20261231s';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 const FONT = "'Trebuchet MS', 'Avenir Next', system-ui, sans-serif";

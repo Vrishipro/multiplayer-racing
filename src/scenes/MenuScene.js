@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20261231r';
-import { bus } from '../bus.js?v=20261231r';
+import { session } from '../session.js?v=20261231s';
+import { bus } from '../bus.js?v=20261231s';
 import {
   prepareOnline,
   startBrowsing,
@@ -16,8 +16,8 @@ import {
   broadcast,
   setMembers,
   hostPeerId
-} from '../net.js?v=20261231r';
-import { iconDataURI } from '../icons.js?v=20261231r';
+} from '../net.js?v=20261231s';
+import { iconDataURI } from '../icons.js?v=20261231s';
 import {
   ARMORS,
   TRIMS,
@@ -26,24 +26,24 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20261231r';
-import { drawKnightPreview } from '../engine3d.js?v=20261231r';
-import * as accounts from '../accounts.js?v=20261231r';
-import { haptic } from '../haptics.js?v=20261231r';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231r';
+} from '../art.js?v=20261231s';
+import { drawKnightPreview } from '../engine3d.js?v=20261231s';
+import * as accounts from '../accounts.js?v=20261231s';
+import { haptic } from '../haptics.js?v=20261231s';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231s';
 import {
   mountGoogleButton,
   onGoogleCredential,
   signInWithApple,
   googleSignInReady,
   appleSignInReady
-} from '../oauth.js?v=20261231r';
-import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231r';
-import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231r';
-import * as cloud from '../cloud.js?v=20261231r';
-import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20261231r';
-import * as friends from '../friends.js?v=20261231r';
-import * as rooms from '../rooms.js?v=20261231r';
+} from '../oauth.js?v=20261231s';
+import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231s';
+import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231s';
+import * as cloud from '../cloud.js?v=20261231s';
+import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20261231s';
+import * as friends from '../friends.js?v=20261231s';
+import * as rooms from '../rooms.js?v=20261231s';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
@@ -476,11 +476,11 @@ export class MenuScene extends Phaser.Scene {
       <div class="welcome-dark" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
         <div class="welcome-card">
           <div class="title-badge">${icon('graduation-cap', '#ffd166', 28)}</div>
-          <h2 id="welcome-title">Welcome to Blade Quadrants</h2>
-          <p class="muted">Would you like to go to the tutorial?</p>
+          <h2 id="welcome-title">First time here?</h2>
+          <p class="muted">The tutorial teaches you the moves in a few short steps.</p>
           <div class="stack">
-            <button class="btn btn-gold btn-full" data-action="welcome-tutorial">${icon('play', '#201203', 18)} Go to Tutorial</button>
-            <button class="btn btn-ghost btn-full" data-action="welcome-skip">Not now</button>
+            <button class="btn btn-gold btn-full" data-action="welcome-tutorial">${icon('play', '#201203', 18)} Start the tutorial</button>
+            <button class="btn btn-ghost btn-full" data-action="welcome-skip">Skip for now</button>
           </div>
         </div>
       </div>
@@ -575,59 +575,59 @@ export class MenuScene extends Phaser.Scene {
       : '';
     const greet = p.signedIn
       ? `<div class="home-greet"><span>Welcome back, <b>${esc(p.username)}</b></span>${record}</div>`
-      : `<div class="home-greet"><span>Playing as <b>${esc(p.username)}</b> · guest fighter</span></div>`;
+      : `<div class="home-greet"><span>Playing as <b>${esc(p.username)}</b> (guest)</span></div>`;
 
     const moveHint = COARSE
-      ? 'The left stick steps toward, away from or around your rival. Keep moving — a still blade is an easy target.'
-      : '<kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> step toward, away from or around your rival. Keep moving — a still blade is an easy target.';
+      ? 'Use the stick to walk around your rival. Standing still is how you get hit.'
+      : '<kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to walk around your rival. Standing still is how you get hit.';
     const strikeHint = COARSE
-      ? 'Every duel starts by picking how the blades fight: Free Sword (your sword follows your finger and cuts when its edge sweeps through your rival) or Grid Sword (point at a lane and tap to cut down it).'
-      : 'Every duel starts by picking how the blades fight: Free Sword (your sword follows the cursor and cuts when its edge sweeps through your rival) or Grid Sword (point at a lane and click to cut down it).';
+      ? 'Your sword follows your finger. Sweep it fast through your rival to cut. Prefer lanes? Pick Grid Sword and tap a lane to cut down it.'
+      : 'Your sword follows your cursor. Sweep it fast through your rival to cut. Prefer lanes? Pick Grid Sword and click a lane to cut down it.';
     const defendHint = COARSE
-      ? 'Meet the rival\'s blade with your own to clash and turn a cut aside, then strike while they are open — use the jump button to hop over cover and the dodge button to slip clear.'
-      : 'Meet the rival\'s blade with your own to clash and turn a cut aside, then strike while they are open — press <kbd>Space</kbd> to jump and <kbd>E</kbd> to dash.';
+      ? "Put your blade in the way of their swing to turn it aside, then hit them while they're open. The jump button hops over cover, the dodge button slips clear."
+      : "Put your blade in the way of their swing to turn it aside, then hit them while they're open. Press <kbd>Space</kbd> to jump and <kbd>E</kbd> to dash.";
     const omegaReady = omegaUnlocked();
     const omegaEntry = omegaReady
       ? `<button class="btn btn-rose btn-lg" data-action="start-omega">
            <span class="btn-ic">${icon('skull', '#ffffff', 24)}</span>
-           <span class="btn-text"><strong>Play vs Omega</strong><small>Very hard robot — lightning hands, feints and ruthless ripostes</small></span>
+           <span class="btn-text"><strong>Play vs Omega</strong><small>Hard robot. Fast hands, feints and ripostes.</small></span>
          </button>`
       : `<button class="btn btn-ghost btn-lg" data-action="omega-locked">
            <span class="btn-ic">${icon('lock', '#ffd166', 24)}</span>
-           <span class="btn-text"><strong>Omega — Locked</strong><small>Beat the Computer in a duel to unlock a very hard robot</small></span>
+           <span class="btn-text"><strong>Omega — Locked</strong><small>Beat the Computer to unlock Omega</small></span>
          </button>`;
     const blitzEntry = blitzUnlocked()
       ? `<button class="btn btn-violet btn-lg" data-action="start-blitz">
            <span class="btn-ic">${icon('zap', '#150b33', 24)}</span>
-           <span class="btn-text"><strong>Play vs Blitz</strong><small>Ultra-fast robot — a blur of steel that crosses the arena and strikes in a flash</small></span>
+           <span class="btn-text"><strong>Play vs Blitz</strong><small>The fastest robot here. Blink and you'll miss it.</small></span>
          </button>`
       : `<button class="btn btn-ghost btn-lg" data-action="blitz-locked">
            <span class="btn-ic">${icon('lock', '#9fe8ff', 24)}</span>
-           <span class="btn-text"><strong>Blitz — Locked</strong><small>Beat Omega in a duel to unlock the ultra-fast robot</small></span>
+           <span class="btn-text"><strong>Blitz — Locked</strong><small>Beat Omega to unlock Blitz</small></span>
          </button>`;
 
     return `
       <section class="hero">
-        <div class="kicker">${icon('swords', '#ffd166', 15)} CYBERPUNK 3D ARENA DUEL</div>
+        <div class="kicker">${icon('swords', '#ffd166', 15)} 3D SWORD DUEL</div>
         <h1><span>BLADE</span><strong>QUADRANTS</strong></h1>
-        <p class="tagline">Neon city arena. Freehand sword duels: your blade follows your cursor — sweep the edge through your rival to cut, and meet steel with steel to clash.</p>
+        <p class="tagline">A neon arena and a blade that follows your pointer. Sweep it through your rival to cut. Catch their blade with yours to block.</p>
       </section>
       <section class="menu-card home-card">
         ${greet}
         <div class="action-list">
           <button class="btn btn-cyan btn-lg" data-action="start-ai">
             <span class="btn-ic">${icon('bot', '#06121f', 24)}</span>
-            <span class="btn-text"><strong>Play vs Computer</strong><small>Practice duel against a blade AI</small></span>
+            <span class="btn-text"><strong>Play vs Computer</strong><small>A regular robot to fight</small></span>
           </button>
           ${omegaEntry}
           ${blitzEntry}
           <button class="btn btn-gold btn-lg" data-action="tutorial">
             <span class="btn-ic">${icon('graduation-cap', '#201203', 24)}</span>
-            <span class="btn-text"><strong>Tutorial</strong><small>Step-by-step practice: move, cut, parry and dodge</small></span>
+            <span class="btn-text"><strong>Tutorial</strong><small>Learn the moves, one step at a time</small></span>
           </button>
           <button class="btn btn-rose btn-lg" data-action="online">
             <span class="btn-ic">${icon('wifi', '#ffffff', 24)}</span>
-            <span class="btn-text"><strong>Online Duel</strong><small>Public rooms with Orange &amp; White teams, or a private code</small></span>
+            <span class="btn-text"><strong>Online Duel</strong><small>Public rooms, or a private room with a friend</small></span>
           </button>
           <div class="action-row">
             <button class="btn btn-ghost" data-action="customize">${icon('palette', '#ffd166', 18)} Customize Fighter</button>
@@ -643,7 +643,7 @@ export class MenuScene extends Phaser.Scene {
           p.signedIn
             ? ''
             : `<button class="signin-banner" data-action="auth">
-                 <span>${icon('log-in', '#ffd166', 18)} Save your fighter, friends list and record</span>
+                 <span>${icon('log-in', '#ffd166', 18)} Keep your fighter, friends and record on any device</span>
                  <strong>Sign In / Create Account</strong>
                </button>`
         }
