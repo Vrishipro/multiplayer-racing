@@ -3,11 +3,11 @@
 // rival's body and ringing off the rival's blade when the two swords meet, in
 // a close over-the-shoulder duel camera with an optional first-person view.
 
-import { session, localIndex } from '../session.js?v=20270101b';
-import { bus } from '../bus.js?v=20270101b';
-import { send, broadcast } from '../net.js?v=20270101b';
-import { haptic } from '../haptics.js?v=20270101b';
-import { sfx, unlockAudio } from '../sfx.js?v=20270101b';
+import { session, localIndex } from '../session.js?v=20270101d';
+import { bus } from '../bus.js?v=20270101d';
+import { send, broadcast } from '../net.js?v=20270101d';
+import { haptic } from '../haptics.js?v=20270101d';
+import { sfx, unlockAudio } from '../sfx.js?v=20270101d';
 import {
   DuelSim,
   DuelAI,
@@ -27,14 +27,14 @@ import {
   FURY_DAMAGE,
   PARRY_CD,
   mirrorQ
-} from '../duel.js?v=20270101b';
-import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20270101b';
-import { recordResult, getCurrentProfile } from '../accounts.js?v=20270101b';
-import { unlockOmega, unlockBlitz } from '../omega.js?v=20270101b';
-import { iconDataURI } from '../icons.js?v=20270101b';
-import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20270101b';
-import { TutorialCoach, SparringDummy } from '../tutorial.js?v=20270101b';
-import { START_X, lineBlocked } from '../arena.js?v=20270101b';
+} from '../duel.js?v=20270101d';
+import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20270101d';
+import { recordResult, getCurrentProfile } from '../accounts.js?v=20270101d';
+import { unlockOmega, unlockBlitz } from '../omega.js?v=20270101d';
+import { iconDataURI } from '../icons.js?v=20270101d';
+import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20270101d';
+import { TutorialCoach, SparringDummy } from '../tutorial.js?v=20270101d';
+import { START_X, lineBlocked } from '../arena.js?v=20270101d';
 import {
   FLOOR_Y,
   STANCE_POSES,
@@ -45,7 +45,7 @@ import {
   projectPoint,
   renderWorld,
   paletteFor
-} from '../engine3d.js?v=20270101b';
+} from '../engine3d.js?v=20270101d';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 const FONT = "'Trebuchet MS', 'Avenir Next', system-ui, sans-serif";
@@ -262,6 +262,12 @@ export class FightScene extends Phaser.Scene {
     this.arenaData = getArenaData();
     this.arenaPolys = this.arenaData.polys;
     this.cam = null;
+    // Dynamic lights for the duel: up to three glowing blades and the deck core.
+    this.lights = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, r: 0, i: 0, c: [1, 1, 1] }));
+    // The arena only depends on the camera, so its projection is cached until
+    // the view actually moves — a big saving on low-powered laptops.
+    this.arenaKey = '';
+    this.arenaProj = null;
 
     this.torchGlows = this.arenaData.glows.map((g) =>
       this.add
@@ -270,6 +276,16 @@ export class FightScene extends Phaser.Scene {
         .setTint(g.color)
         .setAlpha(0.4)
         .setDepth(2.2)
+        .setVisible(false)
+    );
+
+    // Soft additive bloom that travels with each fighter's glowing blade.
+    this.bladeGlows = this.players.map(() =>
+      this.add
+        .image(0, 0, 'px-glow')
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setAlpha(0.3)
+        .setDepth(2.25)
         .setVisible(false)
     );
 
@@ -2583,17 +2599,83 @@ export class FightScene extends Phaser.Scene {
     if (!this.cam) return;
     const g = this.worldG;
     g.clear();
-    const L = this.layoutInfo;
-    const arenaProj = projectArena(this.arenaPolys, this.cam);
+    this.updateSceneLights();
+    this.cam.lights = this.lights;
+    const cam = this.cam;
+    const arenaKey =
+      Math.round(cam.pos.x * 40) +
+      ',' +
+      Math.round(cam.pos.y * 40) +
+      ',' +
+      Math.round(cam.pos.z * 40) +
+      ',' +
+      Math.round(cam.fwd.x * 160) +
+      ',' +
+      Math.round(cam.fwd.y * 160) +
+      ',' +
+      Math.round(cam.fwd.z * 160) +
+      ',' +
+      Math.round(cam.cx) +
+      ',' +
+      Math.round(cam.cy) +
+      ',' +
+      Math.round(cam.focal) +
+      ',' +
+      cam.W +
+      'x' +
+      cam.H;
+    if (!this.arenaProj || arenaKey !== this.arenaKey) {
+      this.arenaKey = arenaKey;
+      this.arenaProj = projectArena(this.arenaPolys, cam);
+    }
     const fp = this.effectiveMode === 'first';
     for (let i = 0; i < this.n; i++) {
       this.fighters[i].fpMode = fp && i === this.local && !this.fighters[i].fallen;
     }
-    renderWorld(g, this.cam, arenaProj, this.fighters, time / 1000);
-    void L;
+    renderWorld(g, cam, this.arenaProj, this.fighters, time / 1000);
     this.drawWounds(g);
     this.drawGroundFx(time);
     this.drawFirstPersonSword(time);
+  }
+
+  /// Feeds this frame's point lights: every glowing blade washes the armour
+  /// around it in its own colour, and the neon deck lifts the fighters from
+  /// below. Only a handful of lights, so shading stays cheap.
+  updateSceneLights() {
+    const lights = this.lights;
+    for (let i = 0; i < lights.length; i++) lights[i].r = 0;
+    let slot = 0;
+    const put = (x, y, z, color, r, intensity) => {
+      if (slot >= lights.length) return;
+      const L = lights[slot++];
+      L.x = x;
+      L.y = y;
+      L.z = z;
+      L.r = r;
+      L.i = intensity;
+      L.c[0] = ((color >> 16) & 255) / 255;
+      L.c[1] = ((color >> 8) & 255) / 255;
+      L.c[2] = (color & 255) / 255;
+    };
+    for (let i = 0; i < this.n && slot < lights.length - 1; i++) {
+      const v = this.fighters[i];
+      if (!v || v.fallen) continue;
+      const baseGlow = v.palette && v.palette.glow ? v.palette.glow.base : 0x4ff2ff;
+      const color = v.furyBlade ? 0xffd166 : baseGlow;
+      let lx = v.baseX;
+      let ly = v.baseY + 1.9;
+      let lz = v.baseZ;
+      const pose = v.pose;
+      if (pose) {
+        const p = localToWorld(v, pose.hx + pose.dx * 0.85, pose.hy + pose.dy * 0.85, pose.hz + pose.dz * 0.85);
+        lx = p.x;
+        ly = p.y;
+        lz = p.z;
+      }
+      put(lx, ly, lz, color, 1.9, 0.8);
+    }
+    // The glowing deck rings wash the fighters from below.
+    put(0, FLOOR_Y + 0.3, 0, 0x4ff2ff, 4.6, 0.3);
   }
 
   drawFirstPersonSword(time) {
@@ -2840,6 +2922,29 @@ export class FightScene extends Phaser.Scene {
           g.strokePath();
           g.fillStyle(col, 0.85);
           g.fillCircle(c.x, c.y, Math.max(2.5, unit * 0.05));
+        }
+      }
+      // Blade bloom: a soft additive glow rides the sword's glowing edge.
+      const glowImg = this.bladeGlows && this.bladeGlows[i];
+      if (glowImg) {
+        const pose = v.pose;
+        if (v.fpMode || v.fallen || !pose) {
+          glowImg.setVisible(false);
+        } else {
+          const mid = localToWorld(v, pose.hx + pose.dx * 0.9, pose.hy + pose.dy * 0.9, pose.hz + pose.dz * 0.9);
+          const mp = projectPoint(cam, mid.x, mid.y, mid.z);
+          if (!mp) {
+            glowImg.setVisible(false);
+          } else {
+            const unit = cam.focal / mp.depth;
+            const size = unit * 1.2 * (0.92 + 0.08 * Math.sin(time * 0.011 + i * 2.1));
+            glowImg
+              .setVisible(true)
+              .setPosition(mp.x, mp.y)
+              .setDisplaySize(size, size)
+              .setTint(v.furyBlade ? 0xffd166 : v.glowColor)
+              .setAlpha(s.riposte > 0 ? 0.42 : 0.28);
+          }
         }
       }
     }

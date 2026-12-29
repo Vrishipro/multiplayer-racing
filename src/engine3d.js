@@ -3,8 +3,8 @@
 // the same colour loadouts the customization screen edits. Polygons are
 // depth-sorted and painted into a Phaser Graphics object each frame.
 
-import { ARMORS, TRIMS, CAPES, GLOWS, BLADES, normalizeLoadout } from './art.js?v=20270101b';
-import { ARENA_RADIUS, OBSTACLES } from './arena.js?v=20270101b';
+import { ARMORS, TRIMS, CAPES, GLOWS, BLADES, normalizeLoadout } from './art.js?v=20270101d';
+import { ARENA_RADIUS, OBSTACLES } from './arena.js?v=20270101d';
 
 export const FLOOR_Y = 0.34;
 const TAU = Math.PI * 2;
@@ -77,28 +77,100 @@ const LIGHT_MAIN = norm(vec(-0.35, 0.78, 0.52));
 const LIGHT_FILL = norm(vec(0.58, 0.22, 0.78));
 const LIGHT_RIM = norm(vec(0.08, 0.45, -0.88));
 const FOG_RGB = [12, 11, 28];
+// Hemispheric ambient: cold neon sky above, faint bounce from the floor.
+const AMB_SKY = [0.3, 0.33, 0.47];
+const AMB_GROUND = [0.2, 0.16, 0.27];
 
-function shadePack(poly, depth, cam) {
+/// Lights one polygon: hemispheric ambient, the cool key/fill/rim rig, a
+/// metallic specular glint and the coloured wash of nearby point lights
+/// (glowing blades, arena neon). All of it is per-polygon arithmetic, so the
+/// look gets richer without costing low-powered machines a frame rate.
+function shadePack(poly, depth, cam, wx, wy, wz, useLights) {
   const rgb = poly.rgb;
   let r;
   let g;
   let b;
   if (poly.emissive) {
-    r = rgb[0] * 1.02 + 10;
-    g = rgb[1] * 1.02 + 10;
-    b = rgb[2] * 1.02 + 14;
+    r = rgb[0] * 1.06 + 12;
+    g = rgb[1] * 1.06 + 12;
+    b = rgb[2] * 1.06 + 16;
   } else {
-    const d1 = poly.nx * LIGHT_MAIN.x + poly.ny * LIGHT_MAIN.y + poly.nz * LIGHT_MAIN.z;
-    const d2 = poly.nx * LIGHT_FILL.x + poly.ny * LIGHT_FILL.y + poly.nz * LIGHT_FILL.z;
-    const d3 = poly.nx * LIGHT_RIM.x + poly.ny * LIGHT_RIM.y + poly.nz * LIGHT_RIM.z;
-    const light = Math.min(
-      1.24,
-      0.34 + (d1 > 0 ? d1 * 0.56 : 0) + (d2 > 0 ? d2 * 0.2 : 0) + (d3 > 0 ? d3 * 0.28 : 0)
-    );
+    const nx = poly.nx;
+    const ny = poly.ny;
+    const nz = poly.nz;
+    const up = ny * 0.5 + 0.5;
+    let lr = AMB_GROUND[0] + (AMB_SKY[0] - AMB_GROUND[0]) * up;
+    let lg = AMB_GROUND[1] + (AMB_SKY[1] - AMB_GROUND[1]) * up;
+    let lb = AMB_GROUND[2] + (AMB_SKY[2] - AMB_GROUND[2]) * up;
+    const d1 = nx * LIGHT_MAIN.x + ny * LIGHT_MAIN.y + nz * LIGHT_MAIN.z;
+    if (d1 > 0) {
+      lr += d1 * 0.56;
+      lg += d1 * 0.52;
+      lb += d1 * 0.49;
+    }
+    const d2 = nx * LIGHT_FILL.x + ny * LIGHT_FILL.y + nz * LIGHT_FILL.z;
+    if (d2 > 0) {
+      lr += d2 * 0.15;
+      lg += d2 * 0.19;
+      lb += d2 * 0.26;
+    }
+    const d3 = nx * LIGHT_RIM.x + ny * LIGHT_RIM.y + nz * LIGHT_RIM.z;
+    if (d3 > 0) {
+      lr += d3 * 0.21;
+      lg += d3 * 0.26;
+      lb += d3 * 0.35;
+    }
+    if (useLights && cam.lights) {
+      const lights = cam.lights;
+      for (let i = 0; i < lights.length; i++) {
+        const L = lights[i];
+        if (!(L.r > 0)) continue;
+        const dx = L.x - wx;
+        const dy = L.y - wy;
+        const dz = L.z - wz;
+        const reach = L.r * 2.6;
+        const d2l = dx * dx + dy * dy + dz * dz;
+        if (d2l > reach * reach) continue;
+        const nl = nx * dx + ny * dy + nz * dz;
+        if (nl <= 0) continue;
+        const dist = Math.sqrt(d2l) || 0.001;
+        let att = 1 - dist / reach;
+        att *= att;
+        const k = (nl / dist) * att * L.i;
+        lr += L.c[0] * k;
+        lg += L.c[1] * k;
+        lb += L.c[2] * k;
+      }
+    }
+    const ao = poly.ao === undefined ? 1 : poly.ao;
+    lr *= ao;
+    lg *= ao;
+    lb *= ao;
+    // Specular glint from the key light: polished trim and blades flash.
+    let glint = 0;
+    const spec = poly.spec || 0;
+    if (spec > 0.02) {
+      const vx = cam.pos.x - wx;
+      const vy = cam.pos.y - wy;
+      const vz = cam.pos.z - wz;
+      const vl = Math.sqrt(vx * vx + vy * vy + vz * vz) || 1;
+      const hx = LIGHT_MAIN.x + vx / vl;
+      const hy = LIGHT_MAIN.y + vy / vl;
+      const hz = LIGHT_MAIN.z + vz / vl;
+      const hl = Math.sqrt(hx * hx + hy * hy + hz * hz) || 1;
+      const ndh = (nx * hx + ny * hy + nz * hz) / hl;
+      if (ndh > 0.04) {
+        let s = ndh * ndh;
+        s *= s;
+        s *= s;
+        s *= s;
+        glint = s * spec * 220;
+      }
+    }
     // Low-key, cold moonlight grade: dim red and green, keep a cool blue lift.
-    r = rgb[0] * light * 0.84 + 4;
-    g = rgb[1] * light * 0.9 + 6;
-    b = rgb[2] * light * 1.04 + 10;
+    r = rgb[0] * lr * 0.86 + 3 + glint;
+    g = rgb[1] * lg * 0.92 + 5 + glint;
+    b = rgb[2] * lb * 1.05 + 9 + glint * 1.05;
   }
   const flash = poly.flash || 0;
   if (flash > 0) {
@@ -122,13 +194,26 @@ function shadePack(poly, depth, cam) {
 // --- polygon builders -------------------------------------------------------
 
 function addFace(out, verts, nx, ny, nz, color, opts = {}) {
+  const rgb = Array.isArray(color) ? color : rgbOf(color);
+  let spec = opts.spec;
+  if (spec === undefined) {
+    if (opts.emissive) {
+      spec = 0;
+    } else {
+      // Brighter, whiter materials (polished trim, blades) are glossier.
+      const lum = (rgb[0] * 0.3 + rgb[1] * 0.59 + rgb[2] * 0.11) / 255;
+      spec = lum * lum * 0.78 + lum * 0.1;
+    }
+  }
   out.push({
     v: verts,
     nx,
     ny,
     nz,
-    rgb: Array.isArray(color) ? color : rgbOf(color),
+    rgb,
     emissive: !!opts.emissive,
+    spec,
+    ao: opts.ao === undefined ? 1 : opts.ao,
     doubleSided: !!opts.doubleSided,
     bias: opts.bias || 0,
     alpha: opts.alpha ?? 1,
@@ -737,7 +822,7 @@ export function projectPoint(cam, x, y, z) {
   return { x: sx, y: sy, depth };
 }
 
-function projectPolys(polys, cam) {
+function projectPolys(polys, cam, useLights) {
   const out = [];
   const px = cam.pos.x;
   const py = cam.pos.y;
@@ -804,7 +889,7 @@ function projectPolys(polys, cam) {
     out.push({
       pts,
       depth: avgDepth + (poly.bias || 0),
-      color: shadePack(poly, avgDepth, cam),
+      color: shadePack(poly, avgDepth, cam, mx, my, mz, !!useLights),
       alpha: poly.alpha ?? 1
     });
   }
@@ -846,7 +931,7 @@ export function renderWorld(g, cam, arenaProjected, fighters, time) {
     buildKnightPolygons(worldPolys, f, time);
   }
   if (worldPolys.length) {
-    const dyn = projectPolys(worldPolys, cam);
+    const dyn = projectPolys(worldPolys, cam, true);
     for (let i = 0; i < dyn.length; i++) out.push(dyn[i]);
   }
   out.sort((a, b) => b.depth - a.depth);
@@ -1262,8 +1347,10 @@ export function buildKnightPolygons(out, f, time) {
     const p = local[k];
     const n = p.v.length;
     const verts = new Array(n);
+    let localY = 0;
     for (let i = 0; i < n; i++) {
       const v = p.v[i];
+      localY += v.y;
       let x = v.x;
       let y = v.y;
       let z = v.z;
@@ -1293,6 +1380,8 @@ export function buildKnightPolygons(out, f, time) {
     }
     const wnx = nx * fw.x - nz * fw.z;
     const wnz = nx * fw.z + nz * fw.x;
+    // Contact darkening: parts of the body close to the floor sit in shadow.
+    const ao = p.emissive ? 1 : 0.66 + 0.34 * clamp(localY / n / 1.15, 0, 1);
     out.push({
       v: verts,
       nx: wnx,
@@ -1300,6 +1389,8 @@ export function buildKnightPolygons(out, f, time) {
       nz: wnz,
       rgb: p.rgb,
       emissive: p.emissive,
+      spec: p.spec,
+      ao,
       doubleSided: p.doubleSided,
       bias: p.bias,
       alpha: p.alpha,
