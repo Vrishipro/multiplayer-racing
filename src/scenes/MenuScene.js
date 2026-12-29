@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20270101f';
-import { bus } from '../bus.js?v=20270101f';
+import { session } from '../session.js?v=20270101g';
+import { bus } from '../bus.js?v=20270101g';
 import {
   prepareOnline,
   startBrowsing,
@@ -25,8 +25,8 @@ import {
   stepDownAsHost,
   releaseRoomSoon,
   connectionIds
-} from '../net.js?v=20270101f';
-import { iconDataURI } from '../icons.js?v=20270101f';
+} from '../net.js?v=20270101g';
+import { iconDataURI } from '../icons.js?v=20270101g';
 import {
   ARMORS,
   TRIMS,
@@ -35,24 +35,24 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20270101f';
-import { drawKnightPreview } from '../engine3d.js?v=20270101f';
-import * as accounts from '../accounts.js?v=20270101f';
-import { haptic } from '../haptics.js?v=20270101f';
-import { sfx, unlockAudio } from '../sfx.js?v=20270101f';
+} from '../art.js?v=20270101g';
+import { drawKnightPreview } from '../engine3d.js?v=20270101g';
+import * as accounts from '../accounts.js?v=20270101g';
+import { haptic } from '../haptics.js?v=20270101g';
+import { sfx, unlockAudio } from '../sfx.js?v=20270101g';
 import {
   mountGoogleButton,
   onGoogleCredential,
   signInWithApple,
   googleSignInReady,
   appleSignInReady
-} from '../oauth.js?v=20270101f';
-import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20270101f';
-import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20270101f';
-import * as cloud from '../cloud.js?v=20270101f';
-import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20270101f';
-import * as friends from '../friends.js?v=20270101f';
-import * as rooms from '../rooms.js?v=20270101f';
+} from '../oauth.js?v=20270101g';
+import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20270101g';
+import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20270101g';
+import * as cloud from '../cloud.js?v=20270101g';
+import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20270101g';
+import * as friends from '../friends.js?v=20270101g';
+import * as rooms from '../rooms.js?v=20270101g';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
@@ -278,9 +278,11 @@ export class MenuScene extends Phaser.Scene {
     session.swordMode = this.swordPref;
     try {
       const saved = localStorage.getItem('bladequad.graphics');
-      this.graphicsPref = saved === 'ultra' ? 'ultra' : saved === 'high' ? 'high' : 'standard';
+      // Ultra is the default; only an explicit pick of Standard or High
+      // switches the duel renderer down.
+      this.graphicsPref = saved === 'standard' || saved === 'high' ? saved : 'ultra';
     } catch (error) {
-      this.graphicsPref = 'standard';
+      this.graphicsPref = 'ultra';
     }
     session.graphics = this.graphicsPref;
 
@@ -487,7 +489,7 @@ export class MenuScene extends Phaser.Scene {
 
     this.root.innerHTML = `
       <div class="menu-top">
-        <button class="brand-mini" data-action="home"><img class="brand-logo" src="assets/logo-mark.svg?v=20270101f" alt=""><span>SWORD CLASH</span></button>
+        <button class="brand-mini" data-action="home"><img class="brand-logo" src="assets/logo-mark.svg?v=20270101g" alt=""><span>SWORD CLASH</span></button>
         ${chip}
       </div>
       <main class="menu-main">${body}</main>
@@ -665,7 +667,7 @@ export class MenuScene extends Phaser.Scene {
     return `
       <section class="hero">
         <div class="kicker">${icon('swords', '#ffd166', 15)} 3D SWORD FIGHT</div>
-        <img class="hero-logo" src="assets/logo.svg?v=20270101f" alt="Sword Clash" draggable="false">
+        <img class="hero-logo" src="assets/logo.svg?v=20270101g" alt="Sword Clash" draggable="false">
         <p class="tagline">A neon arena and a blade that follows your pointer. Sweep it through your rival to cut. Catch their blade with yours to block.</p>
       </section>
       <section class="menu-card home-card">

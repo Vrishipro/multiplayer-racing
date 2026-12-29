@@ -32,10 +32,9 @@ export const session = {
   // Preferred camera for the next duel: 'first' (the fighter's own eyes, the
   // default) or 'third' (over-the-shoulder chase camera).
   view: 'first',
-  // Duel renderer preset: 'standard' (fast on low-powered laptops), 'high'
-  // (more lights, bloom, sheen and embers) or 'ultra' (everything plus
-  // reflections, extra glow layers and rain).
-  graphics: 'standard',
+  // Duel renderer preset: 'ultra' (the default — every light and effect),
+  // 'high' (more lights, bloom, sheen and embers) or 'standard' (lightest).
+  graphics: 'ultra',
   players: null,
   localIndex: 0,
   playerConns: null,
@@ -59,7 +58,7 @@ export function resetSession() {
   session.swordMode = 'free';
   session.aiLevel = 'normal';
   session.view = 'first';
-  session.graphics = 'standard';
+  session.graphics = 'ultra';
   session.players = null;
   session.localIndex = 0;
   session.playerConns = null;
