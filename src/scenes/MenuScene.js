@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20261231k';
-import { bus } from '../bus.js?v=20261231k';
+import { session } from '../session.js?v=20261231l';
+import { bus } from '../bus.js?v=20261231l';
 import {
   prepareOnline,
   startBrowsing,
@@ -15,8 +15,8 @@ import {
   sendTo,
   broadcast,
   setMembers
-} from '../net.js?v=20261231k';
-import { iconDataURI } from '../icons.js?v=20261231k';
+} from '../net.js?v=20261231l';
+import { iconDataURI } from '../icons.js?v=20261231l';
 import {
   ARMORS,
   TRIMS,
@@ -25,22 +25,23 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20261231k';
-import { drawKnightPreview } from '../engine3d.js?v=20261231k';
-import * as accounts from '../accounts.js?v=20261231k';
-import { haptic } from '../haptics.js?v=20261231k';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231k';
+} from '../art.js?v=20261231l';
+import { drawKnightPreview } from '../engine3d.js?v=20261231l';
+import * as accounts from '../accounts.js?v=20261231l';
+import { haptic } from '../haptics.js?v=20261231l';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231l';
 import {
   mountGoogleButton,
   onGoogleCredential,
   signInWithApple,
   googleSignInReady,
   appleSignInReady
-} from '../oauth.js?v=20261231k';
-import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231k';
-import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231k';
-import * as cloud from '../cloud.js?v=20261231k';
-import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20261231k';
+} from '../oauth.js?v=20261231l';
+import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231l';
+import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231l';
+import * as cloud from '../cloud.js?v=20261231l';
+import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20261231l';
+import * as friends from '../friends.js?v=20261231l';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
@@ -111,8 +112,58 @@ create policy "Profiles are created by their owner" on public.profiles
 drop policy if exists "Profiles are updated by their owner" on public.profiles;
 create policy "Profiles are updated by their owner" on public.profiles
   for update using (auth.uid() = id) with check (auth.uid() = id);
+alter table public.profiles add column if not exists room_code text;
+alter table public.profiles add column if not exists room_at timestamptz;
+drop policy if exists "Profiles are readable by signed-in players" on public.profiles;
+create policy "Profiles are readable by signed-in players" on public.profiles
+  for select using (auth.role() = 'authenticated');
+create table if not exists public.friend_requests (
+  id bigint generated always as identity primary key,
+  from_id uuid not null references auth.users(id) on delete cascade,
+  to_id uuid not null references auth.users(id) on delete cascade,
+  from_name text not null,
+  to_name text not null,
+  status text not null default 'pending',
+  created_at timestamptz not null default now(),
+  unique (from_id, to_id)
+);
+alter table public.friend_requests enable row level security;
+drop policy if exists "Requests are visible to their players" on public.friend_requests;
+create policy "Requests are visible to their players" on public.friend_requests
+  for select using (auth.uid() = from_id or auth.uid() = to_id);
+drop policy if exists "Players send their own requests" on public.friend_requests;
+create policy "Players send their own requests" on public.friend_requests
+  for insert with check (auth.uid() = from_id);
+drop policy if exists "Players answer or cancel their requests" on public.friend_requests;
+create policy "Players answer or cancel their requests" on public.friend_requests
+  for update using (auth.uid() = from_id or auth.uid() = to_id);
+drop policy if exists "Players delete their requests" on public.friend_requests;
+create policy "Players delete their requests" on public.friend_requests
+  for delete using (auth.uid() = from_id or auth.uid() = to_id);
+create table if not exists public.direct_messages (
+  id bigint generated always as identity primary key,
+  sender_id uuid not null references auth.users(id) on delete cascade,
+  recipient_id uuid not null references auth.users(id) on delete cascade,
+  sender_name text not null,
+  recipient_name text not null,
+  body text not null,
+  read boolean not null default false,
+  created_at timestamptz not null default now()
+);
+alter table public.direct_messages enable row level security;
+drop policy if exists "Messages are visible to their players" on public.direct_messages;
+create policy "Messages are visible to their players" on public.direct_messages
+  for select using (auth.uid() = sender_id or auth.uid() = recipient_id);
+drop policy if exists "Players send their own messages" on public.direct_messages;
+create policy "Players send their own messages" on public.direct_messages
+  for insert with check (auth.uid() = sender_id);
+drop policy if exists "Players mark their messages read" on public.direct_messages;
+create policy "Players mark their messages read" on public.direct_messages
+  for update using (auth.uid() = sender_id or auth.uid() = recipient_id);
 grant usage on schema public to anon, authenticated;
-grant select, insert, update on table public.profiles to authenticated;`;
+grant select, insert, update on table public.profiles to authenticated;
+grant select, insert, update, delete on table public.friend_requests to authenticated;
+grant select, insert, update, delete on table public.direct_messages to authenticated;`;
 
 export class MenuScene extends Phaser.Scene {
   constructor() {
@@ -138,6 +189,18 @@ export class MenuScene extends Phaser.Scene {
     this.hostRoom = null;
     this.formError = '';
     this.friendsError = '';
+    this.social = null;
+    this.socialLoading = false;
+    this.friendDraft = '';
+    this.dmWith = '';
+    this.dmMessages = [];
+    this.dmLoading = false;
+    this.dmError = '';
+    this.socialTimer = null;
+    this.dmTimer = null;
+    this.presenceTimer = null;
+    this.socialSig = '';
+    this.dmSig = '';
     this.starting = false;
     this.keepNet = false;
     this.toastMsg = '';
@@ -200,6 +263,11 @@ export class MenuScene extends Phaser.Scene {
     this.scale.on('resize', this.layout, this);
 
     this.events.once('shutdown', () => {
+      this.stopSocialPolling();
+      if (this.presenceTimer) {
+        clearInterval(this.presenceTimer);
+        this.presenceTimer = null;
+      }
       if (!this.keepNet) closeNet();
       if (this.root && this.root.parentNode) this.root.parentNode.removeChild(this.root);
       for (const [event, fn] of this.netHandlers) bus.off(event, fn);
@@ -296,6 +364,7 @@ export class MenuScene extends Phaser.Scene {
   // --- rendering ------------------------------------------------------------
 
   go(screen) {
+    this.stopSocialPolling();
     this.screen = screen;
     this.formError = '';
     this.friendsError = '';
@@ -323,6 +392,9 @@ export class MenuScene extends Phaser.Scene {
         break;
       case 'friends':
         body = this.renderFriends();
+        break;
+      case 'dm':
+        body = this.renderDM();
         break;
       case 'customize':
         body = this.renderCustomize();
@@ -417,6 +489,17 @@ export class MenuScene extends Phaser.Scene {
     } else if (this.screen === 'friends') {
       const form = this.root.querySelector('#friends-form');
       if (form) form.addEventListener('submit', (event) => this.submitFriend(event));
+      const input = this.root.querySelector('#friend-input');
+      if (input) {
+        input.addEventListener('input', () => {
+          this.friendDraft = input.value;
+        });
+      }
+    } else if (this.screen === 'dm') {
+      const form = this.root.querySelector('#dm-form');
+      if (form) form.addEventListener('submit', (event) => this.submitDM(event));
+      const log = this.root.querySelector('#dm-log');
+      if (log) log.scrollTop = log.scrollHeight;
     } else if (this.screen === 'online' && this.netPhase === 'idle') {
       const form = this.root.querySelector('#join-form');
       if (form) form.addEventListener('submit', (event) => this.submitJoin(event));
@@ -996,7 +1079,7 @@ export class MenuScene extends Phaser.Scene {
           <div class="empty-state">
             <div class="empty-mark">${icon('users', '#8f88b3', 36)}</div>
             <h2>Friends need an account</h2>
-            <p class="muted">Sign in or create an account to keep a friends list saved with your fighter.</p>
+            <p class="muted">Sign in or create an account to send friend requests and chat with your rivals.</p>
             <div class="stack">
               <button class="btn btn-cyan" data-action="auth">Sign In / Create Account</button>
               <button class="btn btn-ghost" data-action="back" data-to="home">Keep playing as guest</button>
@@ -1005,58 +1088,344 @@ export class MenuScene extends Phaser.Scene {
         </section>
       `;
     }
-    const friends = accounts.getFriends();
-    const rows = friends.length
-      ? friends
-          .map(
-            (f) => `
-          <li class="friend-row">
-            <span class="friend-avatar">${esc(f.username.slice(0, 1).toUpperCase())}</span>
-            <span class="friend-info">
-              <b>${esc(f.username)}</b>
-              <small>${f.known ? `Local rival · ${f.stats.wins}W–${f.stats.losses}L` : 'Rival · saved to your list'}</small>
-            </span>
+    const social = this.social;
+    const list = social ? social.friends : [];
+    const incoming = social ? social.incoming : [];
+    const outgoing = social ? social.outgoing : [];
+
+    const requestRows = incoming.length
+      ? `<div class="friend-section">Friend requests</div>
+         <ul class="friend-list">${incoming
+           .map(
+             (r) => `
+           <li class="friend-row">
+             <span class="friend-avatar">${esc(String(r.name).slice(0, 1).toUpperCase())}</span>
+             <span class="friend-info"><b>${esc(r.name)}</b><small>wants to be friends</small></span>
+             <span class="friend-actions">
+               <button class="btn btn-cyan btn-sm" data-action="accept-request" data-id="${esc(String(r.id))}">Accept</button>
+               <button class="icon-btn" data-action="decline-request" data-id="${esc(String(r.id))}" title="Decline" aria-label="Decline ${esc(r.name)}">${icon('x', '#ffb3c1', 16)}</button>
+             </span>
+           </li>`
+           )
+           .join('')}</ul>`
+      : '';
+    const outgoingRows = outgoing.length
+      ? `<div class="friend-section">Sent requests</div>
+         <ul class="friend-list">${outgoing
+           .map(
+             (r) => `
+           <li class="friend-row">
+             <span class="friend-avatar">${esc(String(r.name).slice(0, 1).toUpperCase())}</span>
+             <span class="friend-info"><b>${esc(r.name)}</b><small>waiting for them to accept…</small></span>
+             <span class="friend-actions">
+               <button class="icon-btn" data-action="cancel-request" data-id="${esc(String(r.id))}" title="Cancel request" aria-label="Cancel request to ${esc(r.name)}">${icon('x', '#ffb3c1', 16)}</button>
+             </span>
+           </li>`
+           )
+           .join('')}</ul>`
+      : '';
+
+    let friendRows;
+    if (this.socialLoading) {
+      friendRows = `<li class="friend-empty">${icon('users', '#8f88b3', 24)}<span>Loading friends…</span></li>`;
+    } else if (!social) {
+      friendRows = `<li class="friend-empty">${icon('users', '#8f88b3', 24)}<span>${esc(this.friendsError || 'Could not load your friends list.')}</span></li>`;
+    } else if (!list.length) {
+      friendRows = `<li class="friend-empty">${icon('users', '#8f88b3', 24)}<span>No friends yet. Send a request with a username above — once they accept, you can message them and join their rooms.</span></li>`;
+    } else {
+      friendRows = list
+        .map(
+          (f) => `
+        <li class="friend-row">
+          <span class="friend-avatar">${esc(f.username.slice(0, 1).toUpperCase())}</span>
+          <span class="friend-info">
+            <b>${esc(f.username)}</b>
+            <small>${f.online ? 'In an open room — tap Join' : social.cloud ? 'Offline' : 'On this device'}</small>
+          </span>
+          <span class="friend-actions">
+            ${f.online ? `<button class="btn btn-cyan btn-sm" data-action="join-friend" data-code="${esc(f.roomCode)}" data-name="${esc(f.username)}">Join</button>` : ''}
+            <button class="btn btn-ghost btn-sm" data-action="dm-open" data-name="${esc(f.username)}">${icon('message-circle', '#9fe8ff', 14)} Message</button>
             <button class="icon-btn" data-action="remove-friend" data-name="${esc(f.username)}" title="Remove friend" aria-label="Remove ${esc(f.username)}">${icon('x', '#ffb3c1', 16)}</button>
-          </li>`
-          )
-          .join('')
-      : `<li class="friend-empty">${icon('users', '#8f88b3', 24)}<span>No rivals yet. Add a friend's username below.</span></li>`;
+          </span>
+        </li>`
+        )
+        .join('');
+    }
 
     return `
       <section class="menu-card narrow">
         <button class="link-back" data-action="back" data-to="home">${icon('chevron-left', '#e9e6ff', 18)} Back</button>
         <div class="card-title">
           <div class="title-badge">${icon('users', '#4ff2ff', 24)}</div>
-          <div><h2>Friends</h2><p class="muted">Your rival list, saved with ${esc(p.username)}.</p></div>
+          <div><h2>Friends</h2><p class="muted">Send a friend request, chat privately, and join a friend's room.</p></div>
         </div>
         <form id="friends-form" class="inline-form" novalidate>
-          <input name="friend" type="text" maxlength="14" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="Friend's username">
-          <button class="btn btn-cyan" type="submit">${icon('user-plus', '#06121f', 18)} Add</button>
+          <input id="friend-input" name="friend" type="text" maxlength="14" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="Friend's username" value="${esc(this.friendDraft || '')}">
+          <button class="btn btn-cyan" type="submit">${icon('user-plus', '#06121f', 18)} Send Request</button>
         </form>
         <div class="form-error" id="friends-error" role="alert">${esc(this.friendsError)}</div>
-        <ul class="friend-list">${rows}</ul>
-        <div class="hint-box">${icon('wifi', '#4ff2ff', 16)}<span>Friends are saved here. To duel, create an <b>Online Duel</b> room and share its 4-letter code with them.</span></div>
+        ${requestRows}
+        ${outgoingRows}
+        <div class="friend-section">My friends</div>
+        <ul class="friend-list">${friendRows}</ul>
+        <div class="hint-box">${icon('wifi', '#4ff2ff', 16)}<span>Requests must be accepted before you become friends. When a friend opens a room, a <b>Join</b> button appears here — and <b>Message</b> opens a private chat.</span></div>
         <button class="btn btn-rose btn-full" data-action="online">${icon('swords', '#ffffff', 18)} Start an Online Duel</button>
       </section>
     `;
   }
 
-  submitFriend(event) {
+  openFriends() {
+    this.screen = 'friends';
+    this.friendsError = '';
+    this.social = null;
+    this.socialLoading = true;
+    this.socialSig = '';
+    this.stopSocialPolling();
+    this.render();
+    this.loadSocial(true);
+  }
+
+  socialSignature(state) {
+    if (!state) return '';
+    return JSON.stringify({
+      f: state.friends.map((f) => [f.username, f.online, f.roomCode]),
+      i: state.incoming.map((r) => [String(r.id), r.name]),
+      o: state.outgoing.map((r) => [String(r.id), r.name])
+    });
+  }
+
+  async loadSocial(announce) {
+    if (!this.profile || !this.profile.signedIn) return;
+    let state;
+    try {
+      state = await friends.refresh();
+    } catch (error) {
+      state = { ok: false, error: 'Could not reach the cloud. Check your connection.' };
+    }
+    if (!this.root || !this.root.parentNode) return;
+    this.socialLoading = false;
+    if (!state.ok) {
+      this.social = null;
+      this.friendsError = state.error || 'Could not load friends.';
+      if (this.screen === 'friends') this.render();
+      return;
+    }
+    this.social = state;
+    if (announce) this.friendsError = '';
+    this.socialSig = this.socialSignature(state);
+    if (this.screen === 'friends') this.render();
+    if (this.screen === 'friends' && !this.socialTimer) {
+      this.socialTimer = setInterval(() => this.pollSocial(), 4000);
+    }
+  }
+
+  async pollSocial() {
+    if (this.screen !== 'friends' || !this.root || this.root.style.display === 'none') return;
+    if (!this.profile || !this.profile.signedIn) return;
+    let state;
+    try {
+      state = await friends.refresh();
+    } catch (error) {
+      return;
+    }
+    if (!state || !state.ok || this.screen !== 'friends' || !this.root) return;
+    const sig = this.socialSignature(state);
+    if (sig === this.socialSig) return;
+    const input = this.root.querySelector('#friend-input');
+    if (input) this.friendDraft = input.value;
+    this.social = state;
+    this.socialSig = sig;
+    this.render();
+  }
+
+  stopSocialPolling() {
+    if (this.socialTimer) {
+      clearInterval(this.socialTimer);
+      this.socialTimer = null;
+    }
+    if (this.dmTimer) {
+      clearInterval(this.dmTimer);
+      this.dmTimer = null;
+    }
+  }
+
+  async runFriendAction(fn, okText) {
+    let result;
+    try {
+      result = await fn();
+    } catch (error) {
+      result = { ok: false, error: 'Something went wrong. Check your connection.' };
+    }
+    if (!result || !result.ok) {
+      this.friendsError = (result && result.error) || 'Something went wrong.';
+      if (this.screen === 'friends' && this.root) this.render();
+      return;
+    }
+    haptic('tick');
+    sfx('tap');
+    await this.loadSocial(false);
+    if (okText) this.showToast(okText);
+  }
+
+  joinFriend(code, name) {
+    const roomCode = String(code || '').trim();
+    if (!roomCode) return;
+    sfx('tap');
+    haptic('tick');
+    if (this.netPhase !== 'idle' || this.hostRoom || this.room) this.leaveOnline();
+    this.startJoining(roomCode, name || roomCode);
+    this.showToast(`Joining ${name || 'friend'}'s room…`);
+  }
+
+  async submitFriend(event) {
     event.preventDefault();
     const form = event.currentTarget;
     const input = form.elements.friend;
     const errorEl = this.root.querySelector('#friends-error');
-    const result = accounts.addFriend(input?.value || '');
+    const button = form.querySelector('button[type="submit"]');
+    const name = String(input?.value || '').trim();
+    this.friendDraft = name;
+    this.friendsError = '';
+    if (errorEl) errorEl.textContent = '';
+    if (button) button.disabled = true;
+    let result;
+    try {
+      result = await friends.sendRequest(name);
+    } catch (error) {
+      result = { ok: false, error: 'Could not reach the cloud. Check your connection.' };
+    }
+    if (button) button.disabled = false;
+    if (!this.root) return;
     if (!result.ok) {
       this.friendsError = result.error;
       if (errorEl) errorEl.textContent = result.error;
       return;
     }
-    this.friendsError = '';
+    this.friendDraft = '';
+    haptic(result.accepted ? 'parry' : 'tick');
+    sfx(result.accepted ? 'win' : 'tap');
+    await this.loadSocial(false);
+    this.showToast(
+      result.accepted
+        ? `${result.username} accepted — you are now friends!`
+        : `Friend request sent to ${result.username}.`
+    );
+  }
+
+  // --- private messages -----------------------------------------------------
+
+  openDM(name) {
+    const other = String(name || '').trim();
+    if (!other) return;
+    this.dmWith = other;
+    this.dmMessages = [];
+    this.dmLoading = true;
+    this.dmError = '';
+    this.dmSig = '';
+    this.stopSocialPolling();
+    this.go('dm');
+    this.loadDM(true);
+    this.dmTimer = setInterval(() => {
+      if (this.screen !== 'dm' || !this.root || this.root.style.display === 'none') return;
+      this.loadDM(false);
+    }, 3000);
+  }
+
+  async loadDM(redraw) {
+    const other = this.dmWith;
+    if (!other) return;
+    let res;
+    try {
+      res = await friends.listMessages(other);
+    } catch (error) {
+      res = { ok: false, error: 'Could not reach the cloud. Check your connection.', messages: [] };
+    }
+    if (!this.root || this.screen !== 'dm' || this.dmWith !== other) return;
+    this.dmLoading = false;
+    if (!res.ok) {
+      this.dmError = res.error || 'Could not load messages.';
+      if (redraw) this.render();
+      return;
+    }
+    const sig = JSON.stringify(res.messages);
+    if (!redraw && sig === this.dmSig) return;
+    this.dmSig = sig;
+    this.dmMessages = res.messages;
+    this.dmError = '';
+    if (redraw) this.render();
+    else this.refreshDmLog();
+  }
+
+  dmLogHtml() {
+    if (this.dmLoading) return `<div class="chat-empty">Loading messages…</div>`;
+    if (!this.dmMessages.length) {
+      return `<div class="chat-empty">No messages yet — say hi to ${esc(this.dmWith)}.</div>`;
+    }
+    return this.dmMessages
+      .map(
+        (m) =>
+          `<div class="chat-line"><b>${m.mine ? 'You' : esc(m.name)}</b> ${esc(m.text)}</div>`
+      )
+      .join('');
+  }
+
+  refreshDmLog() {
+    if (!this.root) return;
+    const log = this.root.querySelector('#dm-log');
+    if (!log) return;
+    log.innerHTML = this.dmLogHtml();
+    log.scrollTop = log.scrollHeight;
+  }
+
+  renderDM() {
+    const name = this.dmWith;
+    return `
+      <section class="menu-card narrow">
+        <button class="link-back" data-action="dm-back">${icon('chevron-left', '#e9e6ff', 18)} Friends</button>
+        <div class="card-title">
+          <div class="title-badge">${icon('message-circle', '#9fe8ff', 24)}</div>
+          <div>
+            <h2>${esc(name)}</h2>
+            <p class="muted">Private chat — only you and ${esc(name)} can read these messages.</p>
+          </div>
+        </div>
+        <div class="chat-log dm-log" id="dm-log">${this.dmLogHtml()}</div>
+        <div class="form-error" id="dm-error" role="alert">${esc(this.dmError || '')}</div>
+        <form id="dm-form" class="chat-form" novalidate>
+          <input name="text" type="text" maxlength="${friends.MAX_MESSAGE}" autocomplete="off" placeholder="Message ${esc(name)}…">
+          <button class="btn btn-cyan" type="submit">${icon('send', '#06121f', 16)} Send</button>
+        </form>
+      </section>
+    `;
+  }
+
+  async submitDM(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const input = form.elements.text;
+    const errorEl = this.root.querySelector('#dm-error');
+    const text = input ? input.value : '';
+    let result;
+    try {
+      result = await friends.sendMessage(this.dmWith, text);
+    } catch (error) {
+      result = { ok: false, error: 'Could not reach the cloud. Check your connection.' };
+    }
+    if (!result.ok) {
+      this.dmError = result.error || 'Message not sent.';
+      if (errorEl) errorEl.textContent = this.dmError;
+      return;
+    }
+    this.dmError = '';
+    if (errorEl) errorEl.textContent = '';
+    if (input) {
+      input.value = '';
+      input.focus();
+    }
     haptic('tick');
     sfx('tap');
-    this.render();
-    this.showToast(`${result.username} added to your friends.`);
+    this.dmSig = '';
+    await this.loadDM(false);
   }
 
   // --- customization --------------------------------------------------------
@@ -1147,6 +1516,7 @@ export class MenuScene extends Phaser.Scene {
   }
 
   leaveOnline() {
+    this.stopPresence();
     closeNet();
     this.netPhase = 'idle';
     this.roomCode = '';
@@ -1157,6 +1527,28 @@ export class MenuScene extends Phaser.Scene {
     this.netMessage = '';
     this.publicRooms = [];
     clearChat();
+  }
+
+  /// Tells friends which room they can join (only while the lobby is open),
+  /// or clears it when there is no room. Best-effort.
+  publishPresence() {
+    const open = this.hostRoom && this.hostRoom.status === 'lobby' ? this.hostRoom.code : null;
+    friends.setPresence(open);
+  }
+
+  startPresenceTimer() {
+    if (this.presenceTimer) return;
+    this.presenceTimer = setInterval(() => {
+      if (this.hostRoom && this.hostRoom.status === 'lobby') friends.setPresence(this.hostRoom.code);
+    }, 60000);
+  }
+
+  stopPresence() {
+    if (this.presenceTimer) {
+      clearInterval(this.presenceTimer);
+      this.presenceTimer = null;
+    }
+    friends.setPresence(null);
   }
 
   renderOnline() {
@@ -1449,6 +1841,8 @@ export class MenuScene extends Phaser.Scene {
     this.netError = '';
     this.netMessage = '';
     if (this.screen === 'online') this.render();
+    this.publishPresence();
+    this.startPresenceTimer();
   }
 
   onNetConnected() {
@@ -1579,6 +1973,7 @@ export class MenuScene extends Phaser.Scene {
 
   onNetError(data) {
     if (this.starting) return;
+    this.stopPresence();
     closeNet();
     this.netPhase = 'idle';
     this.roomCode = '';
@@ -1595,6 +1990,7 @@ export class MenuScene extends Phaser.Scene {
 
   onNetClosed() {
     if (this.starting) return;
+    this.stopPresence();
     if (this.netPhase === 'lobby' || this.netPhase === 'joining') {
       const joining = this.netPhase === 'joining';
       closeNet();
@@ -1704,6 +2100,7 @@ export class MenuScene extends Phaser.Scene {
     session.playerConns = playerConns;
     session.roomPublic = this.hostRoom.public;
     this.hostRoom.status = 'playing';
+    this.publishPresence();
     setMembers(players.slice(1).map((p) => p.id));
     for (let i = 1; i < players.length; i++) {
       sendTo(players[i].id, {
@@ -1757,11 +2154,14 @@ export class MenuScene extends Phaser.Scene {
     this.keepNet = true;
     this.netError = '';
     this.render();
+    this.publishPresence();
   }
 
   /// Called when a player leaves an online duel for the main menu: the menu
   /// was running underneath, so it just shows home again with a clean room.
   resetToHome() {
+    this.stopSocialPolling();
+    this.stopPresence();
     this.netPhase = 'idle';
     this.room = null;
     this.hostRoom = null;
@@ -1934,7 +2334,28 @@ export class MenuScene extends Phaser.Scene {
         this.startAppleAuth();
         break;
       case 'friends':
-        this.go('friends');
+        this.openFriends();
+        break;
+      case 'dm-back':
+        this.openFriends();
+        break;
+      case 'accept-request':
+        this.runFriendAction(
+          () => friends.acceptRequest(target.dataset.id),
+          'Friend request accepted.'
+        );
+        break;
+      case 'decline-request':
+        this.runFriendAction(() => friends.declineRequest(target.dataset.id), 'Request declined.');
+        break;
+      case 'cancel-request':
+        this.runFriendAction(() => friends.cancelRequest(target.dataset.id), 'Request cancelled.');
+        break;
+      case 'join-friend':
+        this.joinFriend(target.dataset.code, target.dataset.name);
+        break;
+      case 'dm-open':
+        this.openDM(target.dataset.name);
         break;
       case 'customize':
         this.go('customize');
@@ -2059,11 +2480,10 @@ export class MenuScene extends Phaser.Scene {
         this.showToast('Signed out. Your account is saved for next time.');
         break;
       case 'remove-friend':
-        accounts.removeFriend(target.dataset.name);
-        haptic('tick');
-        sfx('tap');
-        this.render();
-        this.showToast('Friend removed.');
+        this.runFriendAction(
+          () => friends.removeFriend(target.dataset.name),
+          'Friend removed.'
+        );
         break;
       case 'customize-save':
         this.profile = accounts.saveLoadout(this.draftLoadout);

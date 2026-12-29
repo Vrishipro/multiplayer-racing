@@ -7,8 +7,8 @@
 // to any device. The local account store then acts as the offline cache.
 // Google and Apple sign-in link the cloud session to a provider identity.
 
-import { DEFAULT_LOADOUT, normalizeLoadout, cloneLoadout } from './art.js?v=20261231k';
-import * as cloud from './cloud.js?v=20261231k';
+import { DEFAULT_LOADOUT, normalizeLoadout, cloneLoadout } from './art.js?v=20261231l';
+import * as cloud from './cloud.js?v=20261231l';
 
 const STORE_KEY = 'bladequad.accounts.v2';
 const SESSION_KEY = 'bladequad.session.v2';
@@ -516,6 +516,41 @@ export function recordResult(won) {
 }
 
 // --- friends ----------------------------------------------------------------
+
+/// Saves the player's accepted-friends list (from the friends system) and
+/// syncs it with the cloud profile.
+export function setFriendsList(names) {
+  const account = getCurrentAccount();
+  if (!account) return null;
+  const clean = [];
+  for (const raw of Array.isArray(names) ? names : []) {
+    const name = String(raw || '').trim().slice(0, 14);
+    if (!name) continue;
+    if (name.toLowerCase() === account.username.toLowerCase()) continue;
+    if (!clean.some((c) => c.toLowerCase() === name.toLowerCase())) clean.push(name);
+  }
+  clean.sort((a, b) => a.localeCompare(b));
+  const accounts = loadAccounts();
+  const stored = accounts[account.username.toLowerCase()];
+  if (!stored) return null;
+  const next = clean.slice(0, 100);
+  const before = Array.isArray(stored.friends) ? stored.friends : [];
+  if (before.length === next.length && before.every((f, i) => f === next[i])) {
+    return toProfile(stored);
+  }
+  stored.friends = next;
+  saveAccounts(accounts);
+  pushToCloud(stored);
+  return toProfile(stored);
+}
+
+/// Every account saved on this device (used by friends in on-device mode).
+export function listLocalAccounts() {
+  return Object.values(loadAccounts()).map((a) => ({
+    username: a.username,
+    cloudId: a.cloudId || null
+  }));
+}
 
 export function getFriends() {
   const account = getCurrentAccount();

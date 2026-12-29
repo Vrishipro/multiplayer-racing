@@ -3,11 +3,11 @@
 // rival's body and ringing off the rival's blade when the two swords meet, in
 // a close over-the-shoulder duel camera with an optional first-person view.
 
-import { session, localIndex } from '../session.js?v=20261231k';
-import { bus } from '../bus.js?v=20261231k';
-import { send, broadcast, closeNet } from '../net.js?v=20261231k';
-import { haptic } from '../haptics.js?v=20261231k';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231k';
+import { session, localIndex } from '../session.js?v=20261231l';
+import { bus } from '../bus.js?v=20261231l';
+import { send, broadcast, closeNet } from '../net.js?v=20261231l';
+import { haptic } from '../haptics.js?v=20261231l';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231l';
 import {
   DuelSim,
   DuelAI,
@@ -27,13 +27,13 @@ import {
   FURY_DAMAGE,
   PARRY_CD,
   mirrorQ
-} from '../duel.js?v=20261231k';
-import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20261231k';
-import { recordResult, getCurrentProfile } from '../accounts.js?v=20261231k';
-import { unlockOmega, unlockBlitz } from '../omega.js?v=20261231k';
-import { iconDataURI } from '../icons.js?v=20261231k';
-import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20261231k';
-import { START_X, lineBlocked } from '../arena.js?v=20261231k';
+} from '../duel.js?v=20261231l';
+import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20261231l';
+import { recordResult, getCurrentProfile } from '../accounts.js?v=20261231l';
+import { unlockOmega, unlockBlitz } from '../omega.js?v=20261231l';
+import { iconDataURI } from '../icons.js?v=20261231l';
+import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20261231l';
+import { START_X, lineBlocked } from '../arena.js?v=20261231l';
 import {
   FLOOR_Y,
   STANCE_POSES,
@@ -44,7 +44,7 @@ import {
   projectPoint,
   renderWorld,
   paletteFor
-} from '../engine3d.js?v=20261231k';
+} from '../engine3d.js?v=20261231l';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 const FONT = "'Trebuchet MS', 'Avenir Next', system-ui, sans-serif";

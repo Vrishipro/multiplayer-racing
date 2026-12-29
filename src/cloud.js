@@ -9,7 +9,7 @@
 // When the owner fills in src/cloud-config.js, that shared backend is used by
 // every visitor instead and the setup screen disappears for players.
 
-import { cloudUrl, cloudAnonKey } from './cloud-config.js?v=20261231k';
+import { cloudUrl, cloudAnonKey } from './cloud-config.js?v=20261231l';
 
 const CONFIG_KEY = 'bladequad.cloud.config';
 const SESSION_KEY = 'bladequad.cloud.session';
@@ -127,7 +127,7 @@ function friendly(message) {
   if (/invalid login credentials/i.test(text)) return 'Wrong username or password.';
   if (/already registered|already exists|duplicate/i.test(text)) return 'That username is already taken.';
   if (/relation .*does not exist|could not find the table/i.test(text)) {
-    return 'The profiles table is missing — run the setup SQL from the cloud screen in Supabase.';
+    return 'A cloud table is missing — run the latest setup SQL in Supabase.';
   }
   if (/row-level security|permission denied/i.test(text)) {
     return 'The database refused the save — check that the setup SQL policies were run.';
@@ -318,6 +318,36 @@ export async function pushProfile(session, profile) {
     body: [row]
   });
   return { ok: res.ok, error: res.ok ? '' : res.error };
+}
+
+/// Calls the project's REST API as the signed-in player (renewing the session
+/// first if it is about to expire). Friends, requests and private messages all
+/// go through here.
+export async function api(path, options = {}) {
+  const cfg = cloudConfig();
+  if (!cfg) return { ok: false, status: 0, error: 'Cloud sync is not set up yet.', data: null };
+  let session = cloudSession();
+  if (!session) {
+    return { ok: false, status: 401, error: 'Sign in to use online friends.', data: null };
+  }
+  session = await refreshIfNeeded(cfg, session);
+  if (!session) {
+    return { ok: false, status: 401, error: 'Your session expired. Sign in again.', data: null };
+  }
+  return call(cfg, path, {
+    method: options.method || 'GET',
+    token: session.access_token,
+    body: options.body,
+    headers: {
+      ...(options.prefer ? { Prefer: options.prefer } : {}),
+      ...(options.headers || {})
+    }
+  });
+}
+
+export function cloudUserId() {
+  const session = cloudSession();
+  return session ? session.userId : null;
 }
 
 /// Where the browser goes to start Google or Apple sign-in through Supabase.
