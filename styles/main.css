@@ -88,6 +88,14 @@ body {
   font-family: inherit;
 }
 
+.brand-logo {
+  display: block;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  flex: none;
+}
+
 .account-chip {
   display: inline-flex;
   align-items: center;
@@ -220,6 +228,17 @@ body {
   color: transparent;
   filter: drop-shadow(0 4px 0 rgba(8, 5, 20, 0.95)) drop-shadow(0 0 22px rgba(255, 95, 143, 0.35));
   padding-bottom: 4px;
+}
+
+.hero-logo {
+  display: block;
+  width: min(320px, 78vw);
+  height: auto;
+  margin: 4px auto 10px;
+  border-radius: 20px;
+  filter: drop-shadow(0 12px 30px rgba(255, 157, 61, 0.16));
+  -webkit-user-drag: none;
+  user-select: none;
 }
 
 .tagline {
@@ -1822,6 +1841,11 @@ button:focus-visible {
 @media (max-height: 520px) and (orientation: landscape) {
   .hero {
     padding-top: 2px;
+  }
+
+  .hero-logo {
+    width: min(170px, 36vh);
+    margin: 2px auto 4px;
   }
 
   .hero h1 span {

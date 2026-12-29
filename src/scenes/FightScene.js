@@ -3,11 +3,11 @@
 // rival's body and ringing off the rival's blade when the two swords meet, in
 // a close over-the-shoulder duel camera with an optional first-person view.
 
-import { session, localIndex } from '../session.js?v=20270101a';
-import { bus } from '../bus.js?v=20270101a';
-import { send, broadcast } from '../net.js?v=20270101a';
-import { haptic } from '../haptics.js?v=20270101a';
-import { sfx, unlockAudio } from '../sfx.js?v=20270101a';
+import { session, localIndex } from '../session.js?v=20270101b';
+import { bus } from '../bus.js?v=20270101b';
+import { send, broadcast } from '../net.js?v=20270101b';
+import { haptic } from '../haptics.js?v=20270101b';
+import { sfx, unlockAudio } from '../sfx.js?v=20270101b';
 import {
   DuelSim,
   DuelAI,
@@ -27,14 +27,14 @@ import {
   FURY_DAMAGE,
   PARRY_CD,
   mirrorQ
-} from '../duel.js?v=20270101a';
-import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20270101a';
-import { recordResult, getCurrentProfile } from '../accounts.js?v=20270101a';
-import { unlockOmega, unlockBlitz } from '../omega.js?v=20270101a';
-import { iconDataURI } from '../icons.js?v=20270101a';
-import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20270101a';
-import { TutorialCoach, SparringDummy } from '../tutorial.js?v=20270101a';
-import { START_X, lineBlocked } from '../arena.js?v=20270101a';
+} from '../duel.js?v=20270101b';
+import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20270101b';
+import { recordResult, getCurrentProfile } from '../accounts.js?v=20270101b';
+import { unlockOmega, unlockBlitz } from '../omega.js?v=20270101b';
+import { iconDataURI } from '../icons.js?v=20270101b';
+import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20270101b';
+import { TutorialCoach, SparringDummy } from '../tutorial.js?v=20270101b';
+import { START_X, lineBlocked } from '../arena.js?v=20270101b';
 import {
   FLOOR_Y,
   STANCE_POSES,
@@ -45,7 +45,7 @@ import {
   projectPoint,
   renderWorld,
   paletteFor
-} from '../engine3d.js?v=20270101a';
+} from '../engine3d.js?v=20270101b';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 const FONT = "'Trebuchet MS', 'Avenir Next', system-ui, sans-serif";

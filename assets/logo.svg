@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 320" role="img" aria-label="Sword Clash">
+  <defs>
+    <radialGradient id="lgbg" cx="50%" cy="42%" r="65%">
+      <stop offset="0" stop-color="#221050"/>
+      <stop offset="1" stop-color="#0a061c"/>
+    </radialGradient>
+    <linearGradient id="lgorg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff3dc"/>
+      <stop offset=".45" stop-color="#ff9d3d"/>
+      <stop offset="1" stop-color="#c9571a"/>
+    </linearGradient>
+    <linearGradient id="lgwht" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".5" stop-color="#e9edff"/>
+      <stop offset="1" stop-color="#9fb2da"/>
+    </linearGradient>
+    <filter id="lgglow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="5" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="lgstar" x="-120%" y="-120%" width="340%" height="340%">
+      <feGaussianBlur stdDeviation="3" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect x="8" y="8" width="464" height="304" rx="28" fill="url(#lgbg)" stroke="#3d2d7d" stroke-width="2"/>
+  <circle cx="240" cy="132" r="96" fill="none" stroke="#ff9d3d" stroke-opacity=".28" stroke-width="2"/>
+  <circle cx="240" cy="132" r="80" fill="#120a30" stroke="#ffffff" stroke-opacity=".3" stroke-width="2"/>
+  <g transform="translate(240 140)">
+    <g transform="rotate(-43) translate(0 -22)" fill="url(#lgorg)" filter="url(#lgglow)">
+      <path d="M0,-120 L13,-94 L13,10 L0,24 L-13,10 L-13,-94 Z"/>
+      <rect x="-30" y="12" width="60" height="11" rx="4"/>
+      <rect x="-7" y="23" width="14" height="34" rx="3"/>
+      <circle cx="0" cy="64" r="9"/>
+    </g>
+    <g transform="rotate(43) translate(0 -22)" fill="url(#lgwht)" filter="url(#lgglow)">
+      <path d="M0,-120 L13,-94 L13,10 L0,24 L-13,10 L-13,-94 Z"/>
+      <rect x="-30" y="12" width="60" height="11" rx="4"/>
+      <rect x="-7" y="23" width="14" height="34" rx="3"/>
+      <circle cx="0" cy="64" r="9"/>
+    </g>
+    <path d="M0,-16 L5,-5 L17,0 L5,5 L0,16 L-5,5 L-17,0 L-5,-5 Z" fill="#fff6d8" filter="url(#lgstar)"/>
+  </g>
+  <text x="240" y="270" text-anchor="middle" font-family="'Avenir Next','Trebuchet MS',Arial,sans-serif" font-weight="900" font-style="italic" font-size="38" letter-spacing="1.5"><tspan fill="#f6f8ff">SWORD</tspan><tspan fill="#ff9d3d"> CLASH</tspan></text>
+</svg>

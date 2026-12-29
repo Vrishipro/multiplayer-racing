@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Sword Clash">
+  <defs>
+    <radialGradient id="mkbg" cx="50%" cy="42%" r="65%">
+      <stop offset="0" stop-color="#221050"/>
+      <stop offset="1" stop-color="#0a061c"/>
+    </radialGradient>
+    <linearGradient id="mkorg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff3dc"/>
+      <stop offset=".45" stop-color="#ff9d3d"/>
+      <stop offset="1" stop-color="#c9571a"/>
+    </linearGradient>
+    <linearGradient id="mkwht" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".5" stop-color="#e9edff"/>
+      <stop offset="1" stop-color="#9fb2da"/>
+    </linearGradient>
+    <filter id="mkglow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="5" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="mkstar" x="-120%" y="-120%" width="340%" height="340%">
+      <feGaussianBlur stdDeviation="3" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="26" fill="url(#mkbg)" stroke="#3d2d7d" stroke-width="1.6"/>
+  <g transform="translate(64 78.75) scale(0.5)">
+    <circle cx="0" cy="-8" r="96" fill="none" stroke="#ff9d3d" stroke-opacity=".28" stroke-width="3"/>
+    <circle cx="0" cy="-8" r="80" fill="#120a30" stroke="#ffffff" stroke-opacity=".3" stroke-width="3"/>
+    <g transform="rotate(-43) translate(0 -22)" fill="url(#mkorg)" filter="url(#mkglow)">
+      <path d="M0,-120 L13,-94 L13,10 L0,24 L-13,10 L-13,-94 Z"/>
+      <rect x="-30" y="12" width="60" height="11" rx="4"/>
+      <rect x="-7" y="23" width="14" height="34" rx="3"/>
+      <circle cx="0" cy="64" r="9"/>
+    </g>
+    <g transform="rotate(43) translate(0 -22)" fill="url(#mkwht)" filter="url(#mkglow)">
+      <path d="M0,-120 L13,-94 L13,10 L0,24 L-13,10 L-13,-94 Z"/>
+      <rect x="-30" y="12" width="60" height="11" rx="4"/>
+      <rect x="-7" y="23" width="14" height="34" rx="3"/>
+      <circle cx="0" cy="64" r="9"/>
+    </g>
+    <path d="M0,-16 L5,-5 L17,0 L5,5 L0,16 L-5,5 L-17,0 L-5,-5 Z" fill="#fff6d8" filter="url(#mkstar)"/>
+  </g>
+</svg>
