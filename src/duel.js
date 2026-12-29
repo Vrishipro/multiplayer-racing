@@ -2,7 +2,7 @@
 // sliding, dashing, cover props and quadrant-targeted strikes. Kept free of
 // rendering so the same simulation drives AI matches and online matches.
 
-import { ARENA_RADIUS, START_X, resolveObstacles, lineBlocked, obstacleAhead } from './arena.js?v=20261231t';
+import { ARENA_RADIUS, START_X, resolveObstacles, lineBlocked, obstacleAhead } from './arena.js?v=20261231u';
 
 export const MAX_HP = 100;
 export const COUNTDOWN_MS = 2000;

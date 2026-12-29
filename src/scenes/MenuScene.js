@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20261231t';
-import { bus } from '../bus.js?v=20261231t';
+import { session } from '../session.js?v=20261231u';
+import { bus } from '../bus.js?v=20261231u';
 import {
   prepareOnline,
   startBrowsing,
@@ -25,8 +25,8 @@ import {
   stepDownAsHost,
   releaseRoomSoon,
   connectionIds
-} from '../net.js?v=20261231t';
-import { iconDataURI } from '../icons.js?v=20261231t';
+} from '../net.js?v=20261231u';
+import { iconDataURI } from '../icons.js?v=20261231u';
 import {
   ARMORS,
   TRIMS,
@@ -35,24 +35,24 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20261231t';
-import { drawKnightPreview } from '../engine3d.js?v=20261231t';
-import * as accounts from '../accounts.js?v=20261231t';
-import { haptic } from '../haptics.js?v=20261231t';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231t';
+} from '../art.js?v=20261231u';
+import { drawKnightPreview } from '../engine3d.js?v=20261231u';
+import * as accounts from '../accounts.js?v=20261231u';
+import { haptic } from '../haptics.js?v=20261231u';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231u';
 import {
   mountGoogleButton,
   onGoogleCredential,
   signInWithApple,
   googleSignInReady,
   appleSignInReady
-} from '../oauth.js?v=20261231t';
-import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231t';
-import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231t';
-import * as cloud from '../cloud.js?v=20261231t';
-import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20261231t';
-import * as friends from '../friends.js?v=20261231t';
-import * as rooms from '../rooms.js?v=20261231t';
+} from '../oauth.js?v=20261231u';
+import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231u';
+import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231u';
+import * as cloud from '../cloud.js?v=20261231u';
+import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20261231u';
+import * as friends from '../friends.js?v=20261231u';
+import * as rooms from '../rooms.js?v=20261231u';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
@@ -1827,12 +1827,16 @@ export class MenuScene extends Phaser.Scene {
           isHost && p.id !== 'host'
             ? `<button class="btn btn-ghost btn-sm host-btn" data-action="make-host" data-id="${esc(p.id)}" title="Give host to ${esc(p.username)}">Make host</button>`
             : '';
-        return `<li class="friend-row room-player">
-          <span class="friend-avatar team-${team === 0 ? 'orange' : 'white'}">${esc(String(p.username).slice(0, 1).toUpperCase())}</span>
+        const profile = `<span class="friend-avatar team-${team === 0 ? 'orange' : 'white'}">${esc(String(p.username).slice(0, 1).toUpperCase())}</span>
           <span class="friend-info">
             <b>${esc(p.username)}${p.id === 'host' ? ` ${icon('crown', '#ffd166', 13)}` : ''}${isMe ? ' <span class="pill me">YOU</span>' : ''}</b>
             <small>${p.id === 'host' ? 'Host · ' : ''}${team === 0 ? 'Orange team' : 'White team'}</small>
-          </span>
+          </span>`;
+        const profileTap = isMe
+          ? `<span class="room-player-btn self">${profile}</span>`
+          : `<button type="button" class="room-player-btn" data-action="room-add-friend" data-name="${esc(p.username)}" title="Send ${esc(p.username)} a friend request">${profile}<span class="room-add-tag" aria-hidden="true">${icon('user-plus', '#9fe8ff', 14)}</span></button>`;
+        return `<li class="friend-row room-player">
+          ${profileTap}
           <span class="friend-actions">${assign}${makeHost}</span>
         </li>`;
       })
@@ -1871,6 +1875,11 @@ export class MenuScene extends Phaser.Scene {
                 : `Waiting for ${esc(room.hostName)} to start the battle…`
         }</div>
         <ul class="friend-list">${rows}</ul>
+        ${
+          players.length > 1
+            ? `<p class="fineprint room-friend-hint">${icon('user-plus', '#9aa0ad', 13)} Tap a fighter's name to send them a friend request.</p>`
+            : ''
+        }
         <div class="lobby-chat">
           <div class="chat-head">${icon('message-circle', '#9fe8ff', 15)} <span>Room chat</span></div>
           <div class="chat-log" id="chat-log">${this.renderChatLines()}</div>
@@ -2640,6 +2649,41 @@ export class MenuScene extends Phaser.Scene {
     this.render();
   }
 
+  /// Tapping another fighter in the room sends them a friend request — the
+  /// same request the Friends screen sends by username.
+  async addRoomFriend(rawName) {
+    const name = String(rawName || '').trim();
+    if (!name) return;
+    const mine = String(this.profile.username || '').trim();
+    if (name.toLowerCase() === mine.toLowerCase()) return;
+    const list = Array.isArray(this.profile.friends) ? this.profile.friends : [];
+    if (list.some((f) => String(f).toLowerCase() === name.toLowerCase())) {
+      haptic('tick');
+      sfx('tap');
+      this.showToast(`${name} is already on your friends list.`);
+      return;
+    }
+    let result;
+    try {
+      result = await friends.sendRequest(name);
+    } catch (error) {
+      result = { ok: false, error: 'Could not reach the cloud. Check your connection.' };
+    }
+    if (!result || !result.ok) {
+      const reason = (result && result.error) || 'Could not send the request.';
+      haptic('tick');
+      sfx('tap');
+      this.showToast(reason === 'Account does not exist' ? `${name} does not have an account yet.` : reason);
+      return;
+    }
+    haptic(result.accepted ? 'parry' : 'tick');
+    sfx(result.accepted ? 'win' : 'tap');
+    await this.loadSocial(false);
+    this.showToast(
+      result.accepted ? `${result.username} accepted — you are now friends!` : `Friend request sent to ${result.username}.`
+    );
+  }
+
   startRoomMatch() {
     if (this.starting || !this.hostRoom || this.hostRoom.status !== 'lobby') return;
     const live = new Set(connectionIds());
@@ -3030,6 +3074,9 @@ export class MenuScene extends Phaser.Scene {
         break;
       case 'make-host':
         this.makeHost(target.dataset.id);
+        break;
+      case 'room-add-friend':
+        this.addRoomFriend(target.dataset.name);
         break;
       case 'start-room':
         this.startRoomMatch();

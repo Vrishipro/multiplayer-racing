@@ -1640,6 +1640,51 @@ kbd {
   background: rgba(255, 209, 102, 0.22);
 }
 
+.room-player-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.room-player-btn.self {
+  cursor: default;
+}
+
+.room-player-btn:not(.self):hover .friend-info b,
+.room-player-btn:not(.self):focus-visible .friend-info b {
+  color: #9fe8ff;
+}
+
+.room-add-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 9px;
+  background: rgba(79, 242, 255, 0.12);
+  border: 1px solid rgba(79, 242, 255, 0.35);
+}
+
+.room-player-btn:not(.self):hover .room-add-tag,
+.room-player-btn:not(.self):focus-visible .room-add-tag {
+  background: rgba(79, 242, 255, 0.24);
+}
+
+.room-friend-hint {
+  margin: 6px 0 2px;
+}
+
 .pill.me {
   background: rgba(79, 242, 255, 0.2);
   border-color: rgba(79, 242, 255, 0.5);
