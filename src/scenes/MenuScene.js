@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20261231m';
-import { bus } from '../bus.js?v=20261231m';
+import { session } from '../session.js?v=20261231n';
+import { bus } from '../bus.js?v=20261231n';
 import {
   prepareOnline,
   startBrowsing,
@@ -16,8 +16,8 @@ import {
   broadcast,
   setMembers,
   hostPeerId
-} from '../net.js?v=20261231m';
-import { iconDataURI } from '../icons.js?v=20261231m';
+} from '../net.js?v=20261231n';
+import { iconDataURI } from '../icons.js?v=20261231n';
 import {
   ARMORS,
   TRIMS,
@@ -26,24 +26,24 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20261231m';
-import { drawKnightPreview } from '../engine3d.js?v=20261231m';
-import * as accounts from '../accounts.js?v=20261231m';
-import { haptic } from '../haptics.js?v=20261231m';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231m';
+} from '../art.js?v=20261231n';
+import { drawKnightPreview } from '../engine3d.js?v=20261231n';
+import * as accounts from '../accounts.js?v=20261231n';
+import { haptic } from '../haptics.js?v=20261231n';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231n';
 import {
   mountGoogleButton,
   onGoogleCredential,
   signInWithApple,
   googleSignInReady,
   appleSignInReady
-} from '../oauth.js?v=20261231m';
-import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231m';
-import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231m';
-import * as cloud from '../cloud.js?v=20261231m';
-import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20261231m';
-import * as friends from '../friends.js?v=20261231m';
-import * as rooms from '../rooms.js?v=20261231m';
+} from '../oauth.js?v=20261231n';
+import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231n';
+import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231n';
+import * as cloud from '../cloud.js?v=20261231n';
+import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20261231n';
+import * as friends from '../friends.js?v=20261231n';
+import * as rooms from '../rooms.js?v=20261231n';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
@@ -230,6 +230,8 @@ export class MenuScene extends Phaser.Scene {
     this.roomPollTimer = null;
     this.roomHeartbeat = null;
     this.publishedRoomPeer = '';
+    this.joinWatch = null;
+    this.joinWaited = 0;
     this.socialSig = '';
     this.dmSig = '';
     this.starting = false;
@@ -296,6 +298,7 @@ export class MenuScene extends Phaser.Scene {
     this.events.once('shutdown', () => {
       this.stopSocialPolling();
       this.stopRoomPolling();
+      this.clearJoinWatchdog();
       this.clearPublicAdvertisement();
       if (this.presenceTimer) {
         clearInterval(this.presenceTimer);
@@ -1554,6 +1557,7 @@ export class MenuScene extends Phaser.Scene {
   leaveOnline() {
     this.stopPresence();
     this.stopRoomPolling();
+    this.clearJoinWatchdog();
     this.clearPublicAdvertisement();
     closeNet();
     this.netPhase = 'idle';
@@ -1876,6 +1880,50 @@ export class MenuScene extends Phaser.Scene {
     this.screen = 'online';
     this.render();
     joinRoom(target, { username: this.profile.username, loadout: normalizeLoadout(this.profile.loadout) });
+    this.startJoinWatchdog();
+  }
+
+  /// If the host never answers, stop waiting after a dozen seconds and say
+  /// so instead of hanging on "Connecting…" forever.
+  startJoinWatchdog() {
+    this.clearJoinWatchdog();
+    this.joinWaited = 0;
+    this.joinWatch = setInterval(() => {
+      if (this.netPhase !== 'joining') {
+        this.clearJoinWatchdog();
+        return;
+      }
+      this.joinWaited += 1;
+      if (this.joinWaited >= 12) {
+        this.clearJoinWatchdog();
+        this.joinTimedOut();
+      }
+    }, 1000);
+  }
+
+  clearJoinWatchdog() {
+    if (this.joinWatch) {
+      clearInterval(this.joinWatch);
+      this.joinWatch = null;
+    }
+    this.joinWaited = 0;
+  }
+
+  joinTimedOut() {
+    if (this.netPhase !== 'joining') return;
+    closeNet();
+    this.netPhase = 'idle';
+    this.room = null;
+    this.hostRoom = null;
+    this.joinCode = '';
+    this.netMessage = '';
+    this.netError =
+      'The host did not answer. If they are in another tab on the same phone, the phone pauses that tab when you switch — try a second device, or ask them to reopen the room.';
+    this.screen = 'online';
+    prepareOnline();
+    startBrowsing();
+    this.render();
+    this.startRoomPolling();
   }
 
   submitJoin(event) {
@@ -2092,6 +2140,7 @@ export class MenuScene extends Phaser.Scene {
 
   onNetError(data) {
     if (this.starting) return;
+    this.clearJoinWatchdog();
     this.stopPresence();
     this.clearPublicAdvertisement();
     closeNet();
@@ -2110,6 +2159,7 @@ export class MenuScene extends Phaser.Scene {
 
   onNetClosed() {
     if (this.starting) return;
+    this.clearJoinWatchdog();
     this.stopPresence();
     this.clearPublicAdvertisement();
     if (this.netPhase === 'lobby' || this.netPhase === 'joining') {
@@ -2284,6 +2334,8 @@ export class MenuScene extends Phaser.Scene {
   /// was running underneath, so it just shows home again with a clean room.
   resetToHome() {
     this.stopSocialPolling();
+    this.stopRoomPolling();
+    this.clearJoinWatchdog();
     this.stopPresence();
     this.netPhase = 'idle';
     this.room = null;
