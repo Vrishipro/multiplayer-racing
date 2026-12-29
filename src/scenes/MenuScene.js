@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20261231y';
-import { bus } from '../bus.js?v=20261231y';
+import { session } from '../session.js?v=20270101a';
+import { bus } from '../bus.js?v=20270101a';
 import {
   prepareOnline,
   startBrowsing,
@@ -25,8 +25,8 @@ import {
   stepDownAsHost,
   releaseRoomSoon,
   connectionIds
-} from '../net.js?v=20261231y';
-import { iconDataURI } from '../icons.js?v=20261231y';
+} from '../net.js?v=20270101a';
+import { iconDataURI } from '../icons.js?v=20270101a';
 import {
   ARMORS,
   TRIMS,
@@ -35,24 +35,24 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20261231y';
-import { drawKnightPreview } from '../engine3d.js?v=20261231y';
-import * as accounts from '../accounts.js?v=20261231y';
-import { haptic } from '../haptics.js?v=20261231y';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231y';
+} from '../art.js?v=20270101a';
+import { drawKnightPreview } from '../engine3d.js?v=20270101a';
+import * as accounts from '../accounts.js?v=20270101a';
+import { haptic } from '../haptics.js?v=20270101a';
+import { sfx, unlockAudio } from '../sfx.js?v=20270101a';
 import {
   mountGoogleButton,
   onGoogleCredential,
   signInWithApple,
   googleSignInReady,
   appleSignInReady
-} from '../oauth.js?v=20261231y';
-import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231y';
-import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231y';
-import * as cloud from '../cloud.js?v=20261231y';
-import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20261231y';
-import * as friends from '../friends.js?v=20261231y';
-import * as rooms from '../rooms.js?v=20261231y';
+} from '../oauth.js?v=20270101a';
+import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20270101a';
+import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20270101a';
+import * as cloud from '../cloud.js?v=20270101a';
+import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20270101a';
+import * as friends from '../friends.js?v=20270101a';
+import * as rooms from '../rooms.js?v=20270101a';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
@@ -229,6 +229,7 @@ export class MenuScene extends Phaser.Scene {
     this.socialLoading = false;
     this.friendDraft = '';
     this.dmWith = '';
+    this.unfriendName = '';
     this.dmMessages = [];
     this.dmLoading = false;
     this.dmError = '';
@@ -423,6 +424,7 @@ export class MenuScene extends Phaser.Scene {
     this.stopSocialPolling();
     this.stopRoomPolling();
     this.screen = screen;
+    this.unfriendName = '';
     this.formError = '';
     this.friendsError = '';
     if (screen === 'customize') this.draftLoadout = cloneLoadout(this.profile.loadout);
@@ -484,6 +486,7 @@ export class MenuScene extends Phaser.Scene {
       <main class="menu-main">${body}</main>
       <div class="toast" role="status"></div>
       ${this.welcome ? this.renderWelcome() : ''}
+      ${this.unfriendName ? this.renderUnfriendConfirm() : ''}
     `;
 
     this.afterRender();
@@ -514,6 +517,24 @@ export class MenuScene extends Phaser.Scene {
     } catch (error) {
       // The prompt is simply asked again next time.
     }
+  }
+
+  /// "Are you sure?" shown before a friend is taken off the list.
+  renderUnfriendConfirm() {
+    const name = this.unfriendName;
+    return `
+      <div class="welcome-dark" role="dialog" aria-modal="true" aria-labelledby="unfriend-title">
+        <div class="welcome-card">
+          <div class="title-badge">${icon('user-minus', '#ffb3c1', 28)}</div>
+          <h2 id="unfriend-title">Unfriend ${esc(name)}?</h2>
+          <p class="muted">They will be taken off your friends list. You can always send them a friend request again later.</p>
+          <div class="stack">
+            <button class="btn btn-rose btn-full" data-action="unfriend-confirm">${icon('user-minus', '#ffffff', 18)} Yes, unfriend ${esc(name)}</button>
+            <button class="btn btn-ghost btn-full" data-action="unfriend-cancel">Keep ${esc(name)}</button>
+          </div>
+        </div>
+      </div>
+    `;
   }
 
   afterRender() {
@@ -1242,6 +1263,7 @@ export class MenuScene extends Phaser.Scene {
   openFriends() {
     prepareOnline();
     this.screen = 'friends';
+    this.unfriendName = '';
     this.friendsError = '';
     this.social = null;
     this.socialLoading = true;
@@ -3156,12 +3178,29 @@ export class MenuScene extends Phaser.Scene {
         this.go('home');
         this.showToast('Signed out. Your account is saved for next time.');
         break;
-      case 'remove-friend':
-        this.runFriendAction(
-          () => friends.removeFriend(target.dataset.name),
-          'Friend removed.'
-        );
+      case 'remove-friend': {
+        const who = target.dataset.name || '';
+        if (!who) break;
+        haptic('tick');
+        sfx('tap');
+        this.unfriendName = who;
+        this.render();
         break;
+      }
+      case 'unfriend-cancel':
+        this.unfriendName = '';
+        haptic('tick');
+        sfx('tap');
+        this.render();
+        break;
+      case 'unfriend-confirm': {
+        const who = this.unfriendName;
+        if (!who) break;
+        this.unfriendName = '';
+        this.render();
+        this.runFriendAction(() => friends.removeFriend(who), `${who} is no longer on your friends list.`);
+        break;
+      }
       case 'customize-save':
         this.profile = accounts.saveLoadout(this.draftLoadout);
         haptic('parry');
