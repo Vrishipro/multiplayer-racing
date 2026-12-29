@@ -1452,6 +1452,51 @@ kbd {
   opacity: 0.72;
 }
 
+.room-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.room-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.58rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #d9d3f7;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.room-tag.sword {
+  color: #c9b8ff;
+  border-color: rgba(150, 120, 255, 0.5);
+  background: rgba(120, 90, 255, 0.18);
+}
+
+.room-tag.slow {
+  color: #ffe08a;
+  border-color: rgba(255, 209, 102, 0.5);
+  background: rgba(255, 209, 102, 0.14);
+}
+
+.room-tag.open {
+  color: #8bffb4;
+  border-color: rgba(90, 255, 160, 0.45);
+  background: rgba(60, 220, 130, 0.14);
+}
+
+.room-tag.battle {
+  color: #ff9db3;
+  border-color: rgba(255, 100, 140, 0.5);
+  background: rgba(255, 70, 110, 0.16);
+}
+
 .room-main {
   display: flex;
   flex-direction: column;

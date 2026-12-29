@@ -9,7 +9,7 @@
 // fromId), 'netConnOpened' {id}, 'netConnClosed' {id}, 'netClosed',
 // 'netError' {message}, 'rooms' (array of public rooms).
 
-import { bus } from './bus.js?v=20261231l';
+import { bus } from './bus.js?v=20261231m';
 
 const PREFIX = 'bq4-';
 const PUB_PREFIX = 'bq4pub-';
@@ -523,6 +523,11 @@ export function setMembers(ids) {
       closeConn(conn);
     }
   }
+}
+
+/// The host's PeerJS id (where players connect to a public room), or ''.
+export function hostPeerId() {
+  return net.hostPeer && net.hostPeer.id ? String(net.hostPeer.id) : '';
 }
 
 export function connectionIds() {

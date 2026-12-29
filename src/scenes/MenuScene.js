@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20261231l';
-import { bus } from '../bus.js?v=20261231l';
+import { session } from '../session.js?v=20261231m';
+import { bus } from '../bus.js?v=20261231m';
 import {
   prepareOnline,
   startBrowsing,
@@ -14,9 +14,10 @@ import {
   send,
   sendTo,
   broadcast,
-  setMembers
-} from '../net.js?v=20261231l';
-import { iconDataURI } from '../icons.js?v=20261231l';
+  setMembers,
+  hostPeerId
+} from '../net.js?v=20261231m';
+import { iconDataURI } from '../icons.js?v=20261231m';
 import {
   ARMORS,
   TRIMS,
@@ -25,23 +26,24 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20261231l';
-import { drawKnightPreview } from '../engine3d.js?v=20261231l';
-import * as accounts from '../accounts.js?v=20261231l';
-import { haptic } from '../haptics.js?v=20261231l';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231l';
+} from '../art.js?v=20261231m';
+import { drawKnightPreview } from '../engine3d.js?v=20261231m';
+import * as accounts from '../accounts.js?v=20261231m';
+import { haptic } from '../haptics.js?v=20261231m';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231m';
 import {
   mountGoogleButton,
   onGoogleCredential,
   signInWithApple,
   googleSignInReady,
   appleSignInReady
-} from '../oauth.js?v=20261231l';
-import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231l';
-import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231l';
-import * as cloud from '../cloud.js?v=20261231l';
-import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20261231l';
-import * as friends from '../friends.js?v=20261231l';
+} from '../oauth.js?v=20261231m';
+import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231m';
+import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231m';
+import * as cloud from '../cloud.js?v=20261231m';
+import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20261231m';
+import * as friends from '../friends.js?v=20261231m';
+import * as rooms from '../rooms.js?v=20261231m';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
@@ -163,7 +165,32 @@ create policy "Players mark their messages read" on public.direct_messages
 grant usage on schema public to anon, authenticated;
 grant select, insert, update on table public.profiles to authenticated;
 grant select, insert, update, delete on table public.friend_requests to authenticated;
-grant select, insert, update, delete on table public.direct_messages to authenticated;`;
+grant select, insert, update, delete on table public.direct_messages to authenticated;
+create table if not exists public.public_rooms (
+  peer_id text primary key,
+  code text not null,
+  host_name text not null,
+  status text not null default 'lobby',
+  sword text not null default 'free',
+  slowmo boolean not null default false,
+  players jsonb not null default '[]'::jsonb,
+  updated_at timestamptz not null default now()
+);
+alter table public.public_rooms enable row level security;
+drop policy if exists "Public rooms are visible to everyone" on public.public_rooms;
+create policy "Public rooms are visible to everyone" on public.public_rooms
+  for select using (true);
+drop policy if exists "Anyone can open a public room" on public.public_rooms;
+create policy "Anyone can open a public room" on public.public_rooms
+  for insert with check (true);
+drop policy if exists "Anyone can update a public room" on public.public_rooms;
+create policy "Anyone can update a public room" on public.public_rooms
+  for update using (true);
+drop policy if exists "Anyone can remove a public room" on public.public_rooms;
+create policy "Anyone can remove a public room" on public.public_rooms
+  for delete using (true);
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on table public.public_rooms to anon, authenticated;`;
 
 export class MenuScene extends Phaser.Scene {
   constructor() {
@@ -199,6 +226,10 @@ export class MenuScene extends Phaser.Scene {
     this.socialTimer = null;
     this.dmTimer = null;
     this.presenceTimer = null;
+    this.cloudRooms = [];
+    this.roomPollTimer = null;
+    this.roomHeartbeat = null;
+    this.publishedRoomPeer = '';
     this.socialSig = '';
     this.dmSig = '';
     this.starting = false;
@@ -264,6 +295,8 @@ export class MenuScene extends Phaser.Scene {
 
     this.events.once('shutdown', () => {
       this.stopSocialPolling();
+      this.stopRoomPolling();
+      this.clearPublicAdvertisement();
       if (this.presenceTimer) {
         clearInterval(this.presenceTimer);
         this.presenceTimer = null;
@@ -365,6 +398,7 @@ export class MenuScene extends Phaser.Scene {
 
   go(screen) {
     this.stopSocialPolling();
+    this.stopRoomPolling();
     this.screen = screen;
     this.formError = '';
     this.friendsError = '';
@@ -1508,15 +1542,19 @@ export class MenuScene extends Phaser.Scene {
     this.netError = '';
     this.netMessage = '';
     this.publicRooms = [];
+    this.cloudRooms = [];
     this.screen = 'online';
     clearChat();
     prepareOnline();
     startBrowsing();
     this.render();
+    this.startRoomPolling();
   }
 
   leaveOnline() {
     this.stopPresence();
+    this.stopRoomPolling();
+    this.clearPublicAdvertisement();
     closeNet();
     this.netPhase = 'idle';
     this.roomCode = '';
@@ -1526,6 +1564,7 @@ export class MenuScene extends Phaser.Scene {
     this.netError = '';
     this.netMessage = '';
     this.publicRooms = [];
+    this.cloudRooms = [];
     clearChat();
   }
 
@@ -1549,6 +1588,70 @@ export class MenuScene extends Phaser.Scene {
       this.presenceTimer = null;
     }
     friends.setPresence(null);
+  }
+
+  // --- public room registry (cloud) -----------------------------------------
+
+  startRoomPolling() {
+    this.stopRoomPolling();
+    rooms.sweepOldRooms();
+    this.refreshCloudRooms();
+    this.roomPollTimer = setInterval(() => {
+      if (this.screen !== 'online' || this.netPhase !== 'idle') return;
+      this.refreshCloudRooms();
+    }, 3000);
+  }
+
+  stopRoomPolling() {
+    if (this.roomPollTimer) {
+      clearInterval(this.roomPollTimer);
+      this.roomPollTimer = null;
+    }
+  }
+
+  async refreshCloudRooms() {
+    if (!rooms.roomsAvailable()) return;
+    let res;
+    try {
+      res = await rooms.listPublicRooms();
+    } catch (error) {
+      return;
+    }
+    if (!this.root) return;
+    if (res && res.ok) this.cloudRooms = res.rooms;
+    if (this.screen === 'online' && this.netPhase === 'idle') {
+      const el = this.root.querySelector('#public-rooms');
+      if (el) el.innerHTML = this.renderRoomList();
+    }
+  }
+
+  /// Host: puts this public room in the shared list (and refreshes it).
+  publishPublicAdvertisement() {
+    const r = this.hostRoom;
+    if (!r || !r.public) return;
+    const peerId = hostPeerId();
+    if (!peerId) return;
+    this.publishedRoomPeer = peerId;
+    const info = this.publicRoomInfo();
+    if (info) rooms.publishPublicRoom(peerId, info);
+  }
+
+  startRoomHeartbeat() {
+    if (this.roomHeartbeat) return;
+    this.roomHeartbeat = setInterval(() => {
+      if (this.hostRoom && this.hostRoom.public) this.publishPublicAdvertisement();
+    }, 5000);
+  }
+
+  clearPublicAdvertisement() {
+    if (this.roomHeartbeat) {
+      clearInterval(this.roomHeartbeat);
+      this.roomHeartbeat = null;
+    }
+    if (this.publishedRoomPeer) {
+      rooms.clearPublicRoom(this.publishedRoomPeer);
+      this.publishedRoomPeer = '';
+    }
   }
 
   renderOnline() {
@@ -1610,34 +1713,45 @@ export class MenuScene extends Phaser.Scene {
     `;
   }
 
+  /// Public rooms come from two places — the shared cloud list and the
+  /// PeerJS directory scan — merged by peer id so each room appears once,
+  /// with labels showing its game mode and whether anyone can join it now.
   renderRoomList() {
-    const rooms = this.publicRooms || [];
-    if (!rooms.length) {
-      return `<div class="room-empty">${icon('wifi', '#8f88b3', 22)}<span>No public rooms open right now. Open one and it shows up here for everyone.</span></div>`;
+    const merged = new Map();
+    for (const r of this.publicRooms || []) {
+      if (r && r.peerId) merged.set(r.peerId, r);
     }
-    return rooms
+    for (const r of this.cloudRooms || []) {
+      if (r && r.peerId) merged.set(r.peerId, { ...(merged.get(r.peerId) || {}), ...r });
+    }
+    const list = [...merged.values()];
+    if (!list.length) {
+      return `<div class="room-empty">${icon('wifi', '#8f88b3', 22)}<span>No public rooms open right now. Open a Public Room and it appears here for everyone.</span></div>`;
+    }
+    return list
       .map((r) => {
         const players = Array.isArray(r.players) ? r.players : [];
-        if (r.status && r.status !== 'lobby') {
-          return `<div class="room-row busy">
-            <span class="room-main"><b>${esc(r.hostName || 'Host')}'s room</b><small>${esc(r.code || 'PUB')} · battling now</small></span>
-            <span class="pill">In battle</span>
-          </div>`;
-        }
         const c0 = players.filter((p) => p.team === 0).length;
         const c1 = players.filter((p) => p.team === 1).length;
         const full = players.length >= MAX_ROOM_PLAYERS;
-        return `<div class="room-row">
+        const inBattle = !!r.status && r.status !== 'lobby';
+        const tags = `<span class="room-tags">
+            <span class="room-tag sword">${r.sword === 'grid' ? 'Grid Sword' : 'Free Sword'}</span>
+            ${r.slowmo ? '<span class="room-tag slow">Slow-Mo</span>' : ''}
+            <span class="room-tag ${inBattle ? 'battle' : 'open'}">${inBattle ? 'In battle' : 'Open'}</span>
+          </span>`;
+        return `<div class="room-row${inBattle ? ' busy' : ''}">
           <span class="room-main">
             <b>${esc(r.hostName || 'Host')}'s room</b>
-            <small><i class="team-dot orange"></i>${c0} Orange · <i class="team-dot white"></i>${c1} White${
-              r.slowmo ? ' · Slow-Mo' : ''
-            }${r.sword === 'grid' ? ' · Grid Sword' : ''}</small>
+            <small><i class="team-dot orange"></i>${c0} Orange · <i class="team-dot white"></i>${c1} White · ${players.length}/${MAX_ROOM_PLAYERS}</small>
+            ${tags}
           </span>
           ${
-            full
-              ? `<span class="pill">Full</span>`
-              : `<button class="btn btn-cyan btn-sm" data-action="join-room" data-peer="${esc(r.peerId)}" data-label="${esc(r.code || 'Room')}">Join</button>`
+            inBattle
+              ? `<span class="pill">In battle</span>`
+              : full
+                ? `<span class="pill">Full</span>`
+                : `<button class="btn btn-cyan btn-sm" data-action="join-room" data-peer="${esc(r.peerId)}" data-label="${esc(r.code || 'Room')}">Join</button>`
           }
         </div>`;
       })
@@ -1815,6 +1929,7 @@ export class MenuScene extends Phaser.Scene {
     if (!this.hostRoom) return;
     const info = this.publicRoomInfo();
     if (info) broadcast({ t: 'room', room: info });
+    this.publishPublicAdvertisement();
   }
 
   onNetReady(data) {
@@ -1843,6 +1958,10 @@ export class MenuScene extends Phaser.Scene {
     if (this.screen === 'online') this.render();
     this.publishPresence();
     this.startPresenceTimer();
+    if (this.hostRoom && this.hostRoom.public) {
+      this.startRoomHeartbeat();
+      this.publishPublicAdvertisement();
+    }
   }
 
   onNetConnected() {
@@ -1974,6 +2093,7 @@ export class MenuScene extends Phaser.Scene {
   onNetError(data) {
     if (this.starting) return;
     this.stopPresence();
+    this.clearPublicAdvertisement();
     closeNet();
     this.netPhase = 'idle';
     this.roomCode = '';
@@ -1991,6 +2111,7 @@ export class MenuScene extends Phaser.Scene {
   onNetClosed() {
     if (this.starting) return;
     this.stopPresence();
+    this.clearPublicAdvertisement();
     if (this.netPhase === 'lobby' || this.netPhase === 'joining') {
       const joining = this.netPhase === 'joining';
       closeNet();
@@ -2101,6 +2222,7 @@ export class MenuScene extends Phaser.Scene {
     session.roomPublic = this.hostRoom.public;
     this.hostRoom.status = 'playing';
     this.publishPresence();
+    this.publishPublicAdvertisement();
     setMembers(players.slice(1).map((p) => p.id));
     for (let i = 1; i < players.length; i++) {
       sendTo(players[i].id, {
@@ -2155,6 +2277,7 @@ export class MenuScene extends Phaser.Scene {
     this.netError = '';
     this.render();
     this.publishPresence();
+    this.publishPublicAdvertisement();
   }
 
   /// Called when a player leaves an online duel for the main menu: the menu
@@ -2440,6 +2563,7 @@ export class MenuScene extends Phaser.Scene {
         break;
       case 'refresh-rooms':
         refreshRooms(true);
+        this.refreshCloudRooms();
         haptic('tick');
         sfx('tap');
         break;

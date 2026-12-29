@@ -9,7 +9,7 @@
 // When the owner fills in src/cloud-config.js, that shared backend is used by
 // every visitor instead and the setup screen disappears for players.
 
-import { cloudUrl, cloudAnonKey } from './cloud-config.js?v=20261231l';
+import { cloudUrl, cloudAnonKey } from './cloud-config.js?v=20261231m';
 
 const CONFIG_KEY = 'bladequad.cloud.config';
 const SESSION_KEY = 'bladequad.cloud.session';
@@ -348,6 +348,21 @@ export async function api(path, options = {}) {
 export function cloudUserId() {
   const session = cloudSession();
   return session ? session.userId : null;
+}
+
+/// Calls the project's REST API with the public anon key but no player
+/// session — for the public rooms list, which anyone may read and host into.
+export async function anonApi(path, options = {}) {
+  const cfg = cloudConfig();
+  if (!cfg) return { ok: false, status: 0, error: 'Cloud sync is not set up yet.', data: null };
+  return call(cfg, path, {
+    method: options.method || 'GET',
+    body: options.body,
+    headers: {
+      ...(options.prefer ? { Prefer: options.prefer } : {}),
+      ...(options.headers || {})
+    }
+  });
 }
 
 /// Where the browser goes to start Google or Apple sign-in through Supabase.
