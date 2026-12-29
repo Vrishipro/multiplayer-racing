@@ -3,8 +3,8 @@
 // the same colour loadouts the customization screen edits. Polygons are
 // depth-sorted and painted into a Phaser Graphics object each frame.
 
-import { ARMORS, TRIMS, CAPES, GLOWS, BLADES, normalizeLoadout } from './art.js?v=20270101e';
-import { ARENA_RADIUS, OBSTACLES } from './arena.js?v=20270101e';
+import { ARMORS, TRIMS, CAPES, GLOWS, BLADES, normalizeLoadout } from './art.js?v=20270101f';
+import { ARENA_RADIUS, OBSTACLES } from './arena.js?v=20270101f';
 
 export const FLOOR_Y = 0.34;
 const TAU = Math.PI * 2;
@@ -92,8 +92,8 @@ function shadePack(poly, depth, cam, wx, wy, wz, useLights) {
   let b;
   const quality = cam.quality || 0;
   if (poly.emissive) {
-    const gain = quality ? 1.16 : 1.06;
-    const lift = quality ? 20 : 12;
+    const gain = quality > 1 ? 1.22 : quality ? 1.16 : 1.06;
+    const lift = quality > 1 ? 26 : quality ? 20 : 12;
     r = rgb[0] * gain + lift;
     g = rgb[1] * gain + lift;
     b = rgb[2] * gain + lift + 4;
@@ -151,6 +151,7 @@ function shadePack(poly, depth, cam, wx, wy, wz, useLights) {
     lb *= ao;
     // Specular glint from the key light: polished trim and blades flash.
     let glint = 0;
+    let rimGlint = 0;
     const spec = poly.spec || 0;
     if (spec > 0.02) {
       const vx = cam.pos.x - wx;
@@ -167,19 +168,33 @@ function shadePack(poly, depth, cam, wx, wy, wz, useLights) {
         s *= s;
         s *= s;
         s *= s;
-        glint = s * spec * (quality ? 255 : 200);
+        glint = s * spec * (quality > 1 ? 300 : quality ? 255 : 200);
         if (quality) {
-          // High graphics adds a broad second sheen around the sharp glint.
+          // High and Ultra add a broad second sheen around the sharp glint.
           let w = ndh * ndh;
           w *= ndh;
-          glint += w * spec * 54;
+          glint += w * spec * (quality > 1 ? 74 : 54);
+        }
+      }
+      if (quality > 1) {
+        // Ultra: a cool rim-light reflection along polished edges.
+        const hx2 = LIGHT_RIM.x + vx / vl;
+        const hy2 = LIGHT_RIM.y + vy / vl;
+        const hz2 = LIGHT_RIM.z + vz / vl;
+        const hl2 = Math.sqrt(hx2 * hx2 + hy2 * hy2 + hz2 * hz2) || 1;
+        const ndh2 = (nx * hx2 + ny * hy2 + nz * hz2) / hl2;
+        if (ndh2 > 0.05) {
+          let s2 = ndh2 * ndh2;
+          s2 *= s2;
+          s2 *= s2;
+          rimGlint = s2 * spec * 130;
         }
       }
     }
     // Low-key, cold moonlight grade: dim red and green, keep a cool blue lift.
     r = rgb[0] * lr * 0.86 + 3 + glint;
-    g = rgb[1] * lg * 0.92 + 5 + glint;
-    b = rgb[2] * lb * 1.05 + 9 + glint * 1.05;
+    g = rgb[1] * lg * 0.92 + 5 + glint + rimGlint * 0.75;
+    b = rgb[2] * lb * 1.05 + 9 + glint * 1.05 + rimGlint;
   }
   const flash = poly.flash || 0;
   if (flash > 0) {
@@ -933,15 +948,59 @@ export function cameraLookAt(pos, target, opts) {
 export function renderWorld(g, cam, arenaProjected, fighters, time) {
   const out = arenaProjected.slice();
   const worldPolys = [];
+  const reflPolys = cam.ultra ? [] : null;
   for (let i = 0; i < fighters.length; i++) {
     const f = fighters[i];
     // The first-person weapon is drawn by the HUD layer; skip the local body.
     if (f.fpMode) continue;
-    buildKnightPolygons(worldPolys, f, time);
+    if (!reflPolys) {
+      buildKnightPolygons(worldPolys, f, time);
+      continue;
+    }
+    // Ultra graphics: build the knight once, then mirror it under the deck as
+    // a dim wet-stone reflection that fades out with height.
+    const tmp = [];
+    buildKnightPolygons(tmp, f, time);
+    for (let k = 0; k < tmp.length; k++) {
+      const p = tmp[k];
+      worldPolys.push(p);
+      const n = p.v.length;
+      const verts = new Array(n);
+      let height = 0;
+      for (let j = 0; j < n; j++) {
+        const v = p.v[j];
+        height += v.y - FLOOR_Y;
+        verts[j] = { x: v.x, y: FLOOR_Y * 2 - v.y, z: v.z };
+      }
+      height /= n;
+      if (height < -0.05) continue;
+      const fade = clamp(1 - height / 2.4, 0.06, 1);
+      const rgb = p.rgb;
+      reflPolys.push({
+        v: verts,
+        nx: p.nx,
+        ny: -p.ny,
+        nz: p.nz,
+        rgb: p.emissive
+          ? rgb
+          : [Math.min(255, rgb[0] * 0.7 + 6), Math.min(255, rgb[1] * 0.72 + 8), Math.min(255, rgb[2] * 0.8 + 20)],
+        emissive: !!p.emissive,
+        spec: (p.spec || 0) * 0.5,
+        ao: 1,
+        doubleSided: p.doubleSided,
+        bias: (p.bias || 0) - 0.55,
+        alpha: (p.alpha === undefined ? 1 : p.alpha) * 0.34 * fade,
+        flash: p.flash || 0
+      });
+    }
   }
   if (worldPolys.length) {
     const dyn = projectPolys(worldPolys, cam, true);
     for (let i = 0; i < dyn.length; i++) out.push(dyn[i]);
+  }
+  if (reflPolys && reflPolys.length) {
+    const refl = projectPolys(reflPolys, cam, true);
+    for (let i = 0; i < refl.length; i++) out.push(refl[i]);
   }
   out.sort((a, b) => b.depth - a.depth);
   for (let i = 0; i < out.length; i++) {

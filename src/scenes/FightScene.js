@@ -3,11 +3,11 @@
 // rival's body and ringing off the rival's blade when the two swords meet, in
 // a close over-the-shoulder duel camera with an optional first-person view.
 
-import { session, localIndex } from '../session.js?v=20270101e';
-import { bus } from '../bus.js?v=20270101e';
-import { send, broadcast } from '../net.js?v=20270101e';
-import { haptic } from '../haptics.js?v=20270101e';
-import { sfx, unlockAudio } from '../sfx.js?v=20270101e';
+import { session, localIndex } from '../session.js?v=20270101f';
+import { bus } from '../bus.js?v=20270101f';
+import { send, broadcast } from '../net.js?v=20270101f';
+import { haptic } from '../haptics.js?v=20270101f';
+import { sfx, unlockAudio } from '../sfx.js?v=20270101f';
 import {
   DuelSim,
   DuelAI,
@@ -27,14 +27,14 @@ import {
   FURY_DAMAGE,
   PARRY_CD,
   mirrorQ
-} from '../duel.js?v=20270101e';
-import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20270101e';
-import { recordResult, getCurrentProfile } from '../accounts.js?v=20270101e';
-import { unlockOmega, unlockBlitz } from '../omega.js?v=20270101e';
-import { iconDataURI } from '../icons.js?v=20270101e';
-import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20270101e';
-import { TutorialCoach, SparringDummy } from '../tutorial.js?v=20270101e';
-import { START_X, lineBlocked } from '../arena.js?v=20270101e';
+} from '../duel.js?v=20270101f';
+import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20270101f';
+import { recordResult, getCurrentProfile } from '../accounts.js?v=20270101f';
+import { unlockOmega, unlockBlitz } from '../omega.js?v=20270101f';
+import { iconDataURI } from '../icons.js?v=20270101f';
+import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20270101f';
+import { TutorialCoach, SparringDummy } from '../tutorial.js?v=20270101f';
+import { START_X, lineBlocked } from '../arena.js?v=20270101f';
 import {
   FLOOR_Y,
   STANCE_POSES,
@@ -45,7 +45,7 @@ import {
   projectPoint,
   renderWorld,
   paletteFor
-} from '../engine3d.js?v=20270101e';
+} from '../engine3d.js?v=20270101f';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 const FONT = "'Trebuchet MS', 'Avenir Next', system-ui, sans-serif";
@@ -254,7 +254,11 @@ export class FightScene extends Phaser.Scene {
     // 3D scene layers.
     this.W = this.scale.gameSize.width;
     this.H = this.scale.gameSize.height;
-    this.bg = this.add.image(0, 0, 'bg-sky3d').setOrigin(0.5, 0.5).setDepth(0).setTint(0x8e97b6);
+    this.bg = this.add
+      .image(0, 0, 'bg-sky3d')
+      .setOrigin(0.5, 0.5)
+      .setDepth(0)
+      .setTint(session.graphics === 'ultra' ? 0xa8b4e8 : 0x8e97b6);
     this.worldG = this.add.graphics().setDepth(2);
     this.groundG = this.add.graphics().setDepth(2.06);
     this.vignette = this.add.image(0, 0, 'fx-vignette').setDepth(3.5).setAlpha(0.64);
@@ -262,8 +266,10 @@ export class FightScene extends Phaser.Scene {
     this.arenaData = getArenaData();
     this.arenaPolys = this.arenaData.polys;
     this.cam = null;
-    // High graphics: extra lights, more bloom, wet-deck sheen and embers.
-    this.highGraphics = session.graphics === 'high';
+    // Graphics presets: 'standard', 'high' or 'ultra'.
+    this.graphicsMode = session.graphics === 'ultra' ? 'ultra' : session.graphics === 'high' ? 'high' : 'standard';
+    this.highGraphics = this.graphicsMode !== 'standard';
+    this.ultraGraphics = this.graphicsMode === 'ultra';
     // Dynamic lights: glowing blades, the deck core and (on high) arena neon.
     this.lights = [0, 1, 2, 3, 4, 5, 6].map(() => ({ x: 0, y: 0, z: 0, r: 0, i: 0, c: [1, 1, 1] }));
     this.staticLights = this.arenaData.glows
@@ -276,6 +282,7 @@ export class FightScene extends Phaser.Scene {
     this.arenaKey = '';
     this.arenaProj = null;
     this.embers = null;
+    this.rain = null;
 
     this.torchGlows = this.arenaData.glows.map((g) =>
       this.add
@@ -304,6 +311,21 @@ export class FightScene extends Phaser.Scene {
       .setTint(0x7a5cff)
       .setAlpha(0.1)
       .setDepth(2.1)
+      .setVisible(false);
+
+    // Ultra graphics: a soft halo behind each fighter and a neon sky glow.
+    this.auras = this.players.map(() =>
+      this.add
+        .image(0, 0, 'px-glow')
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(2.15)
+        .setVisible(false)
+    );
+    this.horizonGlow = this.add
+      .image(0, 0, 'px-glow')
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setTint(0x6a4cff)
+      .setDepth(1.5)
       .setVisible(false);
 
     this.makeSparkEmitters();
@@ -672,10 +694,14 @@ export class FightScene extends Phaser.Scene {
     this.layoutOverlays();
     this.placeFightChat();
 
-    // High graphics: glowing embers drifting up through the arena air.
+    // High and Ultra graphics: glowing embers drifting up through the air.
     if (this.embers) {
       this.embers.destroy();
       this.embers = null;
+    }
+    if (this.rain) {
+      this.rain.destroy();
+      this.rain = null;
     }
     if (this.highGraphics) {
       this.embers = this.add
@@ -688,10 +714,39 @@ export class FightScene extends Phaser.Scene {
           scale: { min: 0.25, max: 0.8 },
           alpha: { start: 0.5, end: 0 },
           tint: [0x4ff2ff, 0xff4fd8, 0xffd166],
-          frequency: 70,
+          frequency: this.ultraGraphics ? 45 : 70,
           blendMode: 'ADD'
         })
         .setDepth(2.35);
+    }
+    if (this.ultraGraphics) {
+      // Ultra: a fine glowing drizzle falling through the arena lights.
+      this.rain = this.add
+        .particles(0, 0, 'px-dust', {
+          x: { min: -40, max: W + 40 },
+          y: { min: arenaTop, max: arenaTop + 70 },
+          lifespan: { min: 800, max: 1300 },
+          speedY: { min: 380, max: 620 },
+          speedX: { min: -60, max: -24 },
+          scale: { min: 0.4, max: 1.2 },
+          alpha: { start: 0.3, end: 0.04 },
+          tint: [0x9fe8ff, 0xcfeaff],
+          quantity: 2,
+          frequency: 26,
+          blendMode: 'ADD'
+        })
+        .setDepth(2.45);
+    }
+    if (this.horizonGlow) {
+      if (!this.ultraGraphics) {
+        this.horizonGlow.setVisible(false);
+      } else {
+        this.horizonGlow
+          .setVisible(true)
+          .setPosition(W / 2, arenaTop + arenaH * 0.42)
+          .setDisplaySize(W * 2.1, arenaH * 1.25)
+          .setAlpha(0.1);
+      }
     }
   }
 
@@ -2627,7 +2682,7 @@ export class FightScene extends Phaser.Scene {
       near: 0.09,
       fog: true,
       fogNear: 18,
-      fogAmount: this.highGraphics ? 0.3 : 0.44
+      fogAmount: this.ultraGraphics ? 0.2 : this.highGraphics ? 0.3 : 0.44
     });
     this.effectiveMode = modeKey;
   }
@@ -2641,7 +2696,8 @@ export class FightScene extends Phaser.Scene {
     this.updateSceneLights();
     this.cam.lights = this.lights;
     const cam = this.cam;
-    cam.quality = this.highGraphics ? 1 : 0;
+    cam.quality = this.ultraGraphics ? 2 : this.highGraphics ? 1 : 0;
+    cam.ultra = this.ultraGraphics;
     const arenaKey =
       Math.round(cam.pos.x * 40) +
       ',' +
@@ -2701,6 +2757,7 @@ export class FightScene extends Phaser.Scene {
       L.c[2] = (color & 255) / 255;
     };
     const high = this.highGraphics;
+    const ultra = this.ultraGraphics;
     const fighterCap = high ? 4 : 2;
     for (let i = 0; i < this.n && slot < fighterCap; i++) {
       const v = this.fighters[i];
@@ -2717,15 +2774,15 @@ export class FightScene extends Phaser.Scene {
         ly = p.y;
         lz = p.z;
       }
-      put(lx, ly, lz, color, high ? 2.4 : 1.9, high ? 1.0 : 0.8);
+      put(lx, ly, lz, color, ultra ? 2.9 : high ? 2.4 : 1.9, ultra ? 1.2 : high ? 1.0 : 0.8);
     }
     // The glowing deck rings wash the fighters from below.
-    put(0, FLOOR_Y + 0.3, 0, 0x4ff2ff, high ? 5.8 : 4.6, high ? 0.42 : 0.3);
+    put(0, FLOOR_Y + 0.3, 0, 0x4ff2ff, ultra ? 6.6 : high ? 5.8 : 4.6, ultra ? 0.48 : high ? 0.42 : 0.3);
     if (high && this.staticLights) {
-      // High graphics: arena neon signs and pylons throw their colour too.
+      // High and Ultra: arena neon signs and pylons throw their colour too.
       for (let i = 0; i < this.staticLights.length; i++) {
         const s = this.staticLights[i];
-        put(s.x, s.y, s.z, s.color, 3.4, 0.6);
+        put(s.x, s.y, s.z, s.color, ultra ? 3.9 : 3.4, ultra ? 0.75 : 0.6);
       }
     }
   }
@@ -2917,6 +2974,16 @@ export class FightScene extends Phaser.Scene {
         g.lineStyle(1.5, v.glowColor, 0.32);
         g.strokeEllipse(p.x, p.y, pxPerUnit * 1.6 * shrink, pxPerUnit * 0.48 * shrink);
       }
+      if (this.ultraGraphics) {
+        // Ultra: an even softer, wider shadow halo around the contact shadow.
+        g.fillStyle(0x04020c, (v.fallen ? 0.08 : 0.11) * shrink);
+        g.fillEllipse(
+          p.x,
+          p.y + pxPerUnit * 0.07,
+          pxPerUnit * (v.fallen ? 2.4 : 2.2) * shrink,
+          pxPerUnit * 0.72 * shrink
+        );
+      }
       if (this.highGraphics) {
         // High graphics: an extra soft penumbra around the contact shadow.
         g.fillStyle(0x04020c, (v.fallen ? 0.14 : 0.2) * shrink);
@@ -2999,14 +3066,37 @@ export class FightScene extends Phaser.Scene {
             glowImg.setVisible(false);
           } else {
             const unit = cam.focal / mp.depth;
-            const hi = this.highGraphics ? 1.35 : 1;
+            const hi = this.ultraGraphics ? 1.65 : this.highGraphics ? 1.35 : 1;
             const size = unit * 1.2 * hi * (0.92 + 0.08 * Math.sin(time * 0.011 + i * 2.1));
             glowImg
               .setVisible(true)
               .setPosition(mp.x, mp.y)
               .setDisplaySize(size, size)
               .setTint(v.furyBlade ? 0xffd166 : v.glowColor)
-              .setAlpha(s.riposte > 0 ? 0.42 : this.highGraphics ? 0.42 : 0.28);
+              .setAlpha(
+                s.riposte > 0 ? 0.5 : this.ultraGraphics ? 0.5 : this.highGraphics ? 0.42 : 0.28
+              );
+          }
+        }
+      }
+      // Ultra: a soft coloured halo behind the fighter, like lens bloom.
+      const auraImg = this.auras && this.auras[i];
+      if (auraImg) {
+        if (!this.ultraGraphics || v.fpMode || v.fallen) {
+          auraImg.setVisible(false);
+        } else {
+          const ap = projectPoint(cam, v.baseX, v.baseY + 1.15, v.baseZ);
+          if (!ap) {
+            auraImg.setVisible(false);
+          } else {
+            const unit = cam.focal / ap.depth;
+            const auraSize = unit * 3.3 * (0.92 + 0.08 * Math.sin(time * 0.004 + i * 1.9));
+            auraImg
+              .setVisible(true)
+              .setPosition(ap.x, ap.y)
+              .setDisplaySize(auraSize, auraSize)
+              .setTint(v.furyBlade ? 0xffd166 : v.glowColor)
+              .setAlpha(0.16);
           }
         }
       }
@@ -3022,11 +3112,17 @@ export class FightScene extends Phaser.Scene {
         continue;
       }
       const pxPerUnit = cam.focal / p.depth;
-      const glowSizeMul = this.highGraphics ? 0.55 * 1.22 : 0.55;
+      const glowSizeMul = this.ultraGraphics
+        ? 0.55 * 1.42
+        : this.highGraphics
+          ? 0.55 * 1.22
+          : 0.55;
       const size = pxPerUnit * glow.size * glowSizeMul * (0.94 + 0.06 * Math.sin(time * 0.006 + i * 1.7));
       img.setVisible(true).setPosition(p.x, p.y).setDisplaySize(size, size);
       img.setAlpha(
-        (glow.alpha || 0.35) * (this.highGraphics ? 1.35 : 1) * (0.86 + 0.14 * Math.sin(time * 0.008 + i * 1.3))
+        (glow.alpha || 0.35) *
+          (this.ultraGraphics ? 1.55 : this.highGraphics ? 1.35 : 1) *
+          (0.86 + 0.14 * Math.sin(time * 0.008 + i * 1.3))
       );
     }
 
@@ -3045,8 +3141,8 @@ export class FightScene extends Phaser.Scene {
             .setVisible(true)
             .setPosition(fp0.x, fp0.y)
             .setDisplaySize(unit * 15 * wob, unit * 5.2 * wob)
-            .setTint(0x7a5cff)
-            .setAlpha(0.11 * wob);
+            .setTint(this.ultraGraphics ? 0x8f6cff : 0x7a5cff)
+            .setAlpha((this.ultraGraphics ? 0.16 : 0.11) * wob);
         }
       }
     }

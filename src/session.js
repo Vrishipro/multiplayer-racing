@@ -32,8 +32,9 @@ export const session = {
   // Preferred camera for the next duel: 'first' (the fighter's own eyes, the
   // default) or 'third' (over-the-shoulder chase camera).
   view: 'first',
-  // Duel renderer preset: 'standard' (fast on low-powered laptops) or 'high'
-  // (more lights, bloom, sheen and embers drifting through the arena).
+  // Duel renderer preset: 'standard' (fast on low-powered laptops), 'high'
+  // (more lights, bloom, sheen and embers) or 'ultra' (everything plus
+  // reflections, extra glow layers and rain).
   graphics: 'standard',
   players: null,
   localIndex: 0,

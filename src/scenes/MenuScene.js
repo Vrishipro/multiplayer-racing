@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20270101e';
-import { bus } from '../bus.js?v=20270101e';
+import { session } from '../session.js?v=20270101f';
+import { bus } from '../bus.js?v=20270101f';
 import {
   prepareOnline,
   startBrowsing,
@@ -25,8 +25,8 @@ import {
   stepDownAsHost,
   releaseRoomSoon,
   connectionIds
-} from '../net.js?v=20270101e';
-import { iconDataURI } from '../icons.js?v=20270101e';
+} from '../net.js?v=20270101f';
+import { iconDataURI } from '../icons.js?v=20270101f';
 import {
   ARMORS,
   TRIMS,
@@ -35,24 +35,24 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20270101e';
-import { drawKnightPreview } from '../engine3d.js?v=20270101e';
-import * as accounts from '../accounts.js?v=20270101e';
-import { haptic } from '../haptics.js?v=20270101e';
-import { sfx, unlockAudio } from '../sfx.js?v=20270101e';
+} from '../art.js?v=20270101f';
+import { drawKnightPreview } from '../engine3d.js?v=20270101f';
+import * as accounts from '../accounts.js?v=20270101f';
+import { haptic } from '../haptics.js?v=20270101f';
+import { sfx, unlockAudio } from '../sfx.js?v=20270101f';
 import {
   mountGoogleButton,
   onGoogleCredential,
   signInWithApple,
   googleSignInReady,
   appleSignInReady
-} from '../oauth.js?v=20270101e';
-import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20270101e';
-import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20270101e';
-import * as cloud from '../cloud.js?v=20270101e';
-import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20270101e';
-import * as friends from '../friends.js?v=20270101e';
-import * as rooms from '../rooms.js?v=20270101e';
+} from '../oauth.js?v=20270101f';
+import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20270101f';
+import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20270101f';
+import * as cloud from '../cloud.js?v=20270101f';
+import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20270101f';
+import * as friends from '../friends.js?v=20270101f';
+import * as rooms from '../rooms.js?v=20270101f';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
@@ -277,7 +277,8 @@ export class MenuScene extends Phaser.Scene {
     }
     session.swordMode = this.swordPref;
     try {
-      this.graphicsPref = localStorage.getItem('bladequad.graphics') === 'high' ? 'high' : 'standard';
+      const saved = localStorage.getItem('bladequad.graphics');
+      this.graphicsPref = saved === 'ultra' ? 'ultra' : saved === 'high' ? 'high' : 'standard';
     } catch (error) {
       this.graphicsPref = 'standard';
     }
@@ -486,7 +487,7 @@ export class MenuScene extends Phaser.Scene {
 
     this.root.innerHTML = `
       <div class="menu-top">
-        <button class="brand-mini" data-action="home"><img class="brand-logo" src="assets/logo-mark.svg?v=20270101e" alt=""><span>SWORD CLASH</span></button>
+        <button class="brand-mini" data-action="home"><img class="brand-logo" src="assets/logo-mark.svg?v=20270101f" alt=""><span>SWORD CLASH</span></button>
         ${chip}
       </div>
       <main class="menu-main">${body}</main>
@@ -664,7 +665,7 @@ export class MenuScene extends Phaser.Scene {
     return `
       <section class="hero">
         <div class="kicker">${icon('swords', '#ffd166', 15)} 3D SWORD FIGHT</div>
-        <img class="hero-logo" src="assets/logo.svg?v=20270101e" alt="Sword Clash" draggable="false">
+        <img class="hero-logo" src="assets/logo.svg?v=20270101f" alt="Sword Clash" draggable="false">
         <p class="tagline">A neon arena and a blade that follows your pointer. Sweep it through your rival to cut. Catch their blade with yours to block.</p>
       </section>
       <section class="menu-card home-card">
@@ -695,8 +696,9 @@ export class MenuScene extends Phaser.Scene {
           </div>
           <div class="view-select">
             <span class="view-label">${icon('sparkles', '#9fe8ff', 15)} Graphics</span>
-            <button class="view-btn ${this.graphicsPref === 'high' ? '' : 'active'}" data-action="set-graphics" data-graphics="standard">Standard</button>
+            <button class="view-btn ${this.graphicsPref === 'standard' ? 'active' : ''}" data-action="set-graphics" data-graphics="standard">Standard</button>
             <button class="view-btn ${this.graphicsPref === 'high' ? 'active' : ''}" data-action="set-graphics" data-graphics="high">High</button>
+            <button class="view-btn ${this.graphicsPref === 'ultra' ? 'active' : ''}" data-action="set-graphics" data-graphics="ultra">Ultra</button>
           </div>
         </div>
         ${
@@ -3180,8 +3182,9 @@ export class MenuScene extends Phaser.Scene {
         this.render();
         this.showToast(this.viewPref === 'first' ? 'First-person view selected.' : 'Third-person view selected.');
         break;
-      case 'set-graphics':
-        this.graphicsPref = target.dataset.graphics === 'high' ? 'high' : 'standard';
+      case 'set-graphics': {
+        const pick = target.dataset.graphics;
+        this.graphicsPref = pick === 'ultra' ? 'ultra' : pick === 'high' ? 'high' : 'standard';
         try {
           localStorage.setItem('bladequad.graphics', this.graphicsPref);
         } catch (error) {
@@ -3192,11 +3195,14 @@ export class MenuScene extends Phaser.Scene {
         sfx('tap');
         this.render();
         this.showToast(
-          this.graphicsPref === 'high'
-            ? 'High graphics on — extra lights, bloom and effects. Best on a fast device.'
-            : 'Standard graphics — smoother on older devices.'
+          this.graphicsPref === 'ultra'
+            ? 'Ultra graphics on — reflections, rain of embers and full lighting. Needs a powerful device.'
+            : this.graphicsPref === 'high'
+              ? 'High graphics on — extra lights, bloom and effects. Best on a fast device.'
+              : 'Standard graphics — smoother on older devices.'
         );
         break;
+      }
       case 'sign-out':
         accounts.signOut();
         this.profile = accounts.getCurrentProfile();
