@@ -6,7 +6,7 @@
 // The table is public on purpose — an open public room IS public — so the
 // anon key may read and write it, and guests can browse and host too.
 
-import * as cloud from './cloud.js?v=20261231o';
+import * as cloud from './cloud.js?v=20261231p';
 
 const TABLE = '/rest/v1/public_rooms';
 const FRESH_MS = 30000;

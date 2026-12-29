@@ -3,11 +3,11 @@
 // rival's body and ringing off the rival's blade when the two swords meet, in
 // a close over-the-shoulder duel camera with an optional first-person view.
 
-import { session, localIndex } from '../session.js?v=20261231o';
-import { bus } from '../bus.js?v=20261231o';
-import { send, broadcast, closeNet } from '../net.js?v=20261231o';
-import { haptic } from '../haptics.js?v=20261231o';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231o';
+import { session, localIndex } from '../session.js?v=20261231p';
+import { bus } from '../bus.js?v=20261231p';
+import { send, broadcast, closeNet } from '../net.js?v=20261231p';
+import { haptic } from '../haptics.js?v=20261231p';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231p';
 import {
   DuelSim,
   DuelAI,
@@ -27,13 +27,14 @@ import {
   FURY_DAMAGE,
   PARRY_CD,
   mirrorQ
-} from '../duel.js?v=20261231o';
-import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20261231o';
-import { recordResult, getCurrentProfile } from '../accounts.js?v=20261231o';
-import { unlockOmega, unlockBlitz } from '../omega.js?v=20261231o';
-import { iconDataURI } from '../icons.js?v=20261231o';
-import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20261231o';
-import { START_X, lineBlocked } from '../arena.js?v=20261231o';
+} from '../duel.js?v=20261231p';
+import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20261231p';
+import { recordResult, getCurrentProfile } from '../accounts.js?v=20261231p';
+import { unlockOmega, unlockBlitz } from '../omega.js?v=20261231p';
+import { iconDataURI } from '../icons.js?v=20261231p';
+import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20261231p';
+import { TutorialCoach } from '../tutorial.js?v=20261231p';
+import { START_X, lineBlocked } from '../arena.js?v=20261231p';
 import {
   FLOOR_Y,
   STANCE_POSES,
@@ -44,7 +45,7 @@ import {
   projectPoint,
   renderWorld,
   paletteFor
-} from '../engine3d.js?v=20261231o';
+} from '../engine3d.js?v=20261231p';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 const FONT = "'Trebuchet MS', 'Avenir Next', system-ui, sans-serif";
@@ -69,107 +70,6 @@ const FP_AIM = [
 ];
 const WIND_POSE = { hx: 0.02, hy: 1.98, hz: 0.26, dx: -0.28, dy: 0.82, dz: 0.45 };
 const SLASH_POSE = { hx: 0.7, hy: 1.5, hz: -0.14, dx: 0.96, dy: -0.2, dz: -0.34 };
-
-// Guided training drill. Each step teaches one action in plain words and asks
-// for a few clean reps so it sinks in: three at the least, and a missed
-// defence adds an extra rep (up to TUTORIAL_MAX_REPS) to practise again.
-const TUTORIAL_MIN_REPS = 3;
-const TUTORIAL_MAX_REPS = 6;
-
-const FREE_TUTORIAL_STEPS = [
-  {
-    id: 'move',
-    title: 'Move around',
-    touch: 'Use the stick to walk around your rival. Tap the jump button to hop.',
-    desk: 'Use W A S D to walk around your rival. Press Space to hop.',
-    need: TUTORIAL_MIN_REPS
-  },
-  {
-    id: 'aim',
-    title: 'Swing your blade',
-    touch: 'Drag your finger across the screen. Your sword follows it.',
-    desk: 'Move the mouse across the screen. Your sword follows it.',
-    need: TUTORIAL_MIN_REPS
-  },
-  {
-    id: 'strike',
-    title: 'Cut the dummy',
-    touch: 'Walk in close, then swipe quickly through the dummy to cut it.',
-    desk: 'Walk in close, then sweep the cursor quickly through the dummy to cut it.',
-    need: TUTORIAL_MIN_REPS
-  },
-  {
-    id: 'guard',
-    title: 'Parry',
-    touch: 'The dummy swings at you. Move your sword to meet its blade and turn the cut aside.',
-    desk: 'The dummy swings at you. Move your sword to meet its blade and turn the cut aside.',
-    need: TUTORIAL_MIN_REPS,
-    fail: 'You got cut — put your blade in front of the swing to parry.'
-  },
-  {
-    id: 'dodge',
-    title: 'Dodge',
-    touch: 'Tap the dodge button to dash clear of a cut. Push the stick to choose the direction.',
-    desk: 'Press E to dash clear of a cut. Hold a direction to choose where.',
-    need: TUTORIAL_MIN_REPS,
-    fail: 'You got cut — tap the dodge button as the dummy swings.'
-  },
-  {
-    id: 'read',
-    title: 'Finish the drill',
-    touch: 'Land clean cuts on the dummy to finish the training.',
-    desk: 'Land clean cuts on the dummy to finish the training.',
-    need: TUTORIAL_MIN_REPS
-  }
-];
-
-// Guided training drill for the grid duel, the original lane controls.
-const GRID_TUTORIAL_STEPS = [
-  {
-    id: 'move',
-    title: 'Move around',
-    touch: 'Use the stick to walk around your rival. Tap the jump button to hop.',
-    desk: 'Use W A S D to walk around your rival. Press Space to hop.',
-    need: TUTORIAL_MIN_REPS
-  },
-  {
-    id: 'aim',
-    title: 'Point your blade',
-    touch: 'Drag across the dummy. The blue lane shows where your blade will cut.',
-    desk: 'Move the mouse over the dummy. The blue lane shows where your blade will cut.',
-    need: TUTORIAL_MIN_REPS
-  },
-  {
-    id: 'strike',
-    title: 'Cut',
-    touch: 'Walk in close, then tap the screen to cut along the blue lane.',
-    desk: 'Walk in close, then click or press J to cut along the blue lane.',
-    need: TUTORIAL_MIN_REPS
-  },
-  {
-    id: 'guard',
-    title: 'Parry',
-    touch: 'When the red ring fills, point your sword at the RED quarter.',
-    desk: 'When the red ring fills, move your sword onto the RED quarter.',
-    need: TUTORIAL_MIN_REPS,
-    fail: 'You got cut — point your sword at the RED quarter in time.'
-  },
-  {
-    id: 'dodge',
-    title: 'Dodge',
-    touch: 'Tap the dodge button to dash clear of a cut. Push the stick to choose the direction.',
-    desk: 'Press E to dash clear of a cut. Hold a direction to choose where.',
-    need: TUTORIAL_MIN_REPS,
-    fail: 'You got cut — tap the dodge button as the cut comes in.'
-  },
-  {
-    id: 'read',
-    title: 'Finish the drill',
-    touch: 'Cut the dummy with clean hits to finish the training.',
-    desk: 'Cut the dummy with clean hits to finish the training.',
-    need: TUTORIAL_MIN_REPS
-  }
-];
 
 function makeState() {
   return {
@@ -243,14 +143,7 @@ export class FightScene extends Phaser.Scene {
     // (the original four-quadrant lane duel). The tutorial teaches both.
     this.swordMode = this.tutorial ? 'free' : session.swordMode === 'grid' ? 'grid' : 'free';
     this.gridMode = this.swordMode === 'grid';
-    if (this.tutorial) {
-      this.tutSteps = [
-        ...FREE_TUTORIAL_STEPS.map((s) => ({ ...s, grid: false, section: 'FREE SWORD' })),
-        ...GRID_TUTORIAL_STEPS.map((s) => ({ ...s, grid: true, section: 'GRID SWORD' }))
-      ];
-    } else {
-      this.tutSteps = this.gridMode ? GRID_TUTORIAL_STEPS : FREE_TUTORIAL_STEPS;
-    }
+    this.tut = new TutorialCoach(this.tutorial ? 'both' : this.gridMode ? 'grid' : 'free');
 
     const rawPlayers =
       Array.isArray(session.players) && session.players.length >= 2
@@ -308,11 +201,8 @@ export class FightScene extends Phaser.Scene {
     this.leaving = false;
     this.rematchWaiting = false;
 
-    // Tutorial drill state. Every step asks for a handful of clean reps
-    // (tutCount of tutNeed); a missed defence adds one more rep to practise.
-    this.tutStep = 0;
-    this.tutCount = 0;
-    this.tutNeed = (this.tutSteps[0] && this.tutSteps[0].need) || TUTORIAL_MIN_REPS;
+    // Tutorial drill state: the coach tracks lessons and reps; these track the
+    // sparring dummy and the player's movement for the current lesson.
     this.tutDummyAtkTimer = 2.6;
     this.tutMoved = 0;
     this.tutLastX = null;
@@ -321,9 +211,6 @@ export class FightScene extends Phaser.Scene {
     this.tutSwingMoved = 0;
     this.tutCursorPrev = null;
     this.tutDummySide = 1;
-    this.tutNudgeText = '';
-    this.tutNudgeGood = false;
-    this.tutNudgeUntil = 0;
     this.tutDummyAimTimer = 2.2;
     this.tutorialComplete = false;
     this.timeScaleNow = 1;
@@ -3247,58 +3134,31 @@ export class FightScene extends Phaser.Scene {
   // --- tutorial mode --------------------------------------------------------
 
   /// Counts one clean rep of the current drill step.
-  addTutRep() {
-    const step = this.tutSteps[this.tutStep];
-    if (!step || this.tutorialComplete) return;
-    this.setTutCount(this.tutCount + 1);
-  }
-
-  /// Raises the step's progress counter and says how many reps are done.
-  setTutCount(value) {
-    const n = Math.min(this.tutNeed, Math.floor(value));
-    if (n <= this.tutCount) return;
-    this.tutCount = n;
-    if (this.tutCount < this.tutNeed) this.nudgeTutorial(`Good — ${this.tutCount} of ${this.tutNeed}`, true);
-  }
-
-  /// A missed defence adds one more rep to practise, up to the cap, so the
-  /// drill stays on the move until it is understood.
-  addTutExtraRep() {
-    const step = this.tutSteps[this.tutStep];
-    if (!step) return;
-    const max = Math.max(step.need || TUTORIAL_MIN_REPS, TUTORIAL_MAX_REPS);
-    if (this.tutNeed < max) this.tutNeed += 1;
-  }
-
   noteTutorialEvent(e) {
-    const step = this.tutSteps[this.tutStep];
+    const coach = this.tut;
+    const step = coach.step;
     if (!step) return;
+    const now = this.time.now;
     if (e.k === 'parry') {
-      if (step.id === 'guard' && e.i === this.local) this.addTutRep();
+      if (step.id === 'guard' && e.i === this.local) coach.rep(now);
     } else if (e.k === 'clash') {
-      if (step.id === 'guard' && (e.i === this.local || e.t === this.local)) this.addTutRep();
+      if (step.id === 'guard' && (e.i === this.local || e.t === this.local)) coach.rep(now);
     } else if (e.k === 'dash') {
-      if (step.id === 'dodge' && e.i === this.local) this.addTutRep();
+      if (step.id === 'dodge' && e.i === this.local) coach.rep(now);
     } else if (e.k === 'hit') {
       if (e.i === this.local) {
-        if (step.id === 'strike' || step.id === 'read') this.addTutRep();
+        if (step.id === 'strike' || step.id === 'read') coach.rep(now);
       } else if (e.t === this.local && (step.id === 'guard' || step.id === 'dodge')) {
-        this.addTutExtraRep();
-        this.nudgeTutorial(step.fail || 'You got cut — try again.');
+        coach.missingDefence(step.fail, now);
       }
     } else if (e.k === 'miss') {
       if (e.i === this.local && (step.id === 'strike' || step.id === 'read') && e.far) {
-        this.nudgeTutorial(
-          this.coarse ? 'Step closer — your blade needs to reach your rival.' : 'Step closer — sword range is short.'
+        coach.warn(
+          this.coarse ? 'Step closer — your blade needs to reach your rival.' : 'Step closer — sword range is short.',
+          now
         );
       }
     }
-  }
-
-  nudgeTutorial(text, good) {
-    this.tutNudgeText = text;
-    this.tutNudgeGood = !!good;
-    this.tutNudgeUntil = this.time.now + 1900;
   }
 
   /// Switches the training drill between the freehand sword fight and the
@@ -3318,17 +3178,16 @@ export class FightScene extends Phaser.Scene {
       f.parry = 0;
       f.riposte = 0;
     }
-    this.resetTutStep();
+    this.resetTutorialDrill();
     if (this.gridMode) this.sim.gridSetInput(1, 0, 0, Math.floor(Math.random() * 4));
     else this.sim.setInput(1, 0, 0, 0.85, 1.55, 0.55);
     this.layout(this.scale.gameSize);
   }
 
-  /// Starts the current drill step from zero reps.
-  resetTutStep() {
-    const step = this.tutSteps[this.tutStep];
-    this.tutCount = 0;
-    this.tutNeed = (step && step.need) || TUTORIAL_MIN_REPS;
+  /// Restarts the current lesson from zero reps, with a fresh dummy and an
+  /// empty movement and swing tracker.
+  resetTutorialDrill() {
+    this.tut.resetLesson();
     this.tutMoved = 0;
     this.tutAims.clear();
     this.tutSwingMoved = 0;
@@ -3336,14 +3195,12 @@ export class FightScene extends Phaser.Scene {
     this.tutDummyAtkTimer = 1.8;
     this.tutDummyAimTimer = 2.2;
     this.tutDummySide = 1;
-    this.tutNudgeText = '';
-    this.tutNudgeGood = false;
-    this.tutNudgeUntil = 0;
   }
 
   updateTutorial(dt) {
-    if (this.tutorialComplete) return;
-    const step = this.tutSteps[this.tutStep];
+    const coach = this.tut;
+    if (this.tutorialComplete || coach.done) return;
+    const step = coach.step;
     if (!step) {
       this.finishTutorial();
       return;
@@ -3403,26 +3260,25 @@ export class FightScene extends Phaser.Scene {
           this.sim.setInput(1, 0, 0, 0.85, 1.55, 0.55);
         }
       }
-      // Steps measured by walking or by sweeping the blade fill their reps as
-      // the player keeps at it.
+      // Lessons measured by walking or by sweeping the blade fill their reps
+      // as the player keeps at it.
       if (step.id === 'move') {
-        this.setTutCount(this.tutMoved / 1.5);
+        coach.setCount(this.tutMoved / 1.5, this.time.now);
       } else if (step.id === 'aim') {
-        this.setTutCount(this.gridMode ? this.tutAims.size : this.tutSwingMoved / 220);
+        coach.setCount(this.gridMode ? this.tutAims.size : this.tutSwingMoved / 220, this.time.now);
       }
     }
     this.tutLastX = s.x;
     this.tutLastZ = s.z;
     if (!active) return;
-    if (this.tutCount < this.tutNeed) return;
+    if (!coach.complete) return;
 
-    this.tutStep += 1;
-    if (this.tutStep >= this.tutSteps.length) {
-      this.finishTutorial();
-    } else {
-      this.resetTutStep();
+    if (coach.advance()) {
+      this.resetTutorialDrill();
       haptic('tick');
       sfx('guard');
+    } else {
+      this.finishTutorial();
     }
   }
 
@@ -3481,15 +3337,16 @@ export class FightScene extends Phaser.Scene {
   drawTutorial(time) {
     const g = this.tutG;
     if (!g) return;
-    const step = this.tutorial ? this.tutSteps[this.tutStep] : null;
+    const coach = this.tut;
+    const step = this.tutorial ? coach.step : null;
     const show = !!step && !this.matchOverShown && !this.tutorialComplete;
     const L = this.layoutInfo;
-    const nudgeOn = show && time < this.tutNudgeUntil && !!this.tutNudgeText;
+    const nudgeOn = show && time < coach.nudgeUntil && !!coach.nudgeText;
     const key =
       show && L
-        ? `${this.tutStep}|${this.tutCount}|${this.tutNeed}|${Math.round(L.W)}|${Math.round(L.arenaTop)}|${
+        ? `${coach.index}|${coach.count}|${coach.need}|${Math.round(L.W)}|${Math.round(L.arenaTop)}|${
             Math.round(L.arenaH)
-          }|${nudgeOn ? `${this.tutNudgeGood ? '+' : '-'}${this.tutNudgeText}` : ''}`
+          }|${nudgeOn ? `${coach.nudgeGood ? '+' : '-'}${coach.nudgeText}` : ''}`
         : 'hidden';
     if (key === this.tutKey) return;
     this.tutKey = key;
@@ -3519,7 +3376,7 @@ export class FightScene extends Phaser.Scene {
       this.tutTitle
         .setFontSize(`${titleSize}px`)
         .setText(
-          `${step.section ? `${step.section} · ` : ''}STEP ${this.tutStep + 1}/${this.tutSteps.length} · ${step.title} · ${this.tutCount}/${this.tutNeed}`
+          `${step.section ? `${step.section} · ` : ''}STEP ${coach.index + 1}/${coach.total} · ${step.title} · ${coach.count}/${coach.need}`
         )
         .setPosition(x + pad, cursorY)
         .setVisible(true);
@@ -3529,14 +3386,14 @@ export class FightScene extends Phaser.Scene {
       this.tutStepText
         .setFontSize(`${stepSize}px`)
         .setText(
-          `TUTORIAL${step.section ? ` · ${step.section}` : ''} · STEP ${this.tutStep + 1} / ${this.tutSteps.length}`
+          `TUTORIAL${step.section ? ` · ${step.section}` : ''} · STEP ${coach.index + 1} / ${coach.total}`
         )
         .setPosition(x + pad, cursorY)
         .setVisible(true);
       cursorY += stepSize * 1.35 + 1;
       this.tutTitle
         .setFontSize(`${titleSize}px`)
-        .setText(`${step.title} · ${this.tutCount}/${this.tutNeed}`)
+        .setText(`${step.title} · ${coach.count}/${coach.need}`)
         .setPosition(x + pad, cursorY)
         .setVisible(true);
       cursorY += titleSize * 1.35 + 2;
@@ -3556,8 +3413,8 @@ export class FightScene extends Phaser.Scene {
       const nudge = this.tutNudge;
       nudge
         .setFontSize(`${Math.max(10, bodySize - 1)}px`)
-        .setColor(this.tutNudgeGood ? '#9dffb0' : '#ffd166')
-        .setText(this.tutNudgeText)
+        .setColor(coach.nudgeGood ? '#9dffb0' : '#ffd166')
+        .setText(coach.nudgeText)
         .setWordWrapWidth(wrap)
         .setPosition(x + pad, bodyY + body.height + 4)
         .setVisible(true);
@@ -3573,16 +3430,22 @@ export class FightScene extends Phaser.Scene {
     g.strokeRoundedRect(x, y, cardW, cardH, 14);
     const barW = cardW - pad * 2;
     if (barW > 40) {
-      const frac = Math.min(
-        1,
-        (this.tutStep + (this.tutNeed > 0 ? this.tutCount / this.tutNeed : 0)) / this.tutSteps.length
-      );
+      // One pip per rep the lesson asks for, filled gold as each rep lands.
       const barY = y + cardH - (compact ? 6 : 8);
-      g.fillStyle(0x2b2148, 0.95);
-      g.fillRoundedRect(x + pad, barY, barW, 3, 1.5);
-      if (frac > 0.01) {
-        g.fillStyle(0xffd166, 0.92);
-        g.fillRoundedRect(x + pad, barY, Math.max(3, barW * frac), 3, 1.5);
+      const pipR = compact ? 2.4 : 3;
+      const gap = pipR * 2.8;
+      const pips = Math.max(1, Math.min(coach.need, 12));
+      for (let i = 0; i < pips; i++) {
+        const px = x + pad + pipR + i * gap;
+        if (i < coach.count) {
+          g.fillStyle(0xffd166, 0.95);
+          g.fillCircle(px, barY, pipR);
+        } else {
+          g.fillStyle(0x2b2148, 0.95);
+          g.fillCircle(px, barY, pipR);
+          g.lineStyle(1.2, 0xffd166, 0.55);
+          g.strokeCircle(px, barY, pipR);
+        }
       }
     }
   }
