@@ -9,7 +9,7 @@
 // When the owner fills in src/cloud-config.js, that shared backend is used by
 // every visitor instead and the setup screen disappears for players.
 
-import { cloudUrl, cloudAnonKey } from './cloud-config.js?v=20261231s';
+import { cloudUrl, cloudAnonKey } from './cloud-config.js?v=20261231t';
 
 const CONFIG_KEY = 'bladequad.cloud.config';
 const SESSION_KEY = 'bladequad.cloud.session';

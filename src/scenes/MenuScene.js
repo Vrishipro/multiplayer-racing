@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20261231s';
-import { bus } from '../bus.js?v=20261231s';
+import { session } from '../session.js?v=20261231t';
+import { bus } from '../bus.js?v=20261231t';
 import {
   prepareOnline,
   startBrowsing,
@@ -15,9 +15,18 @@ import {
   sendTo,
   broadcast,
   setMembers,
-  hostPeerId
-} from '../net.js?v=20261231s';
-import { iconDataURI } from '../icons.js?v=20261231s';
+  hostPeerId,
+  roomAddress,
+  selfPeerId,
+  claimRoomAsHost,
+  rejoinRoom,
+  cancelRejoin,
+  cancelClaim,
+  stepDownAsHost,
+  releaseRoomSoon,
+  connectionIds
+} from '../net.js?v=20261231t';
+import { iconDataURI } from '../icons.js?v=20261231t';
 import {
   ARMORS,
   TRIMS,
@@ -26,24 +35,24 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20261231s';
-import { drawKnightPreview } from '../engine3d.js?v=20261231s';
-import * as accounts from '../accounts.js?v=20261231s';
-import { haptic } from '../haptics.js?v=20261231s';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231s';
+} from '../art.js?v=20261231t';
+import { drawKnightPreview } from '../engine3d.js?v=20261231t';
+import * as accounts from '../accounts.js?v=20261231t';
+import { haptic } from '../haptics.js?v=20261231t';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231t';
 import {
   mountGoogleButton,
   onGoogleCredential,
   signInWithApple,
   googleSignInReady,
   appleSignInReady
-} from '../oauth.js?v=20261231s';
-import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231s';
-import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231s';
-import * as cloud from '../cloud.js?v=20261231s';
-import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20261231s';
-import * as friends from '../friends.js?v=20261231s';
-import * as rooms from '../rooms.js?v=20261231s';
+} from '../oauth.js?v=20261231t';
+import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20261231t';
+import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20261231t';
+import * as cloud from '../cloud.js?v=20261231t';
+import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20261231t';
+import * as friends from '../friends.js?v=20261231t';
+import * as rooms from '../rooms.js?v=20261231t';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
@@ -232,6 +241,13 @@ export class MenuScene extends Phaser.Scene {
     this.publishedRoomPeer = '';
     this.joinWatch = null;
     this.joinWaited = 0;
+    // Host change bookkeeping: null | 'claim' (opening the room as host) |
+    // 'rejoin' (waiting to connect to the new host).
+    this.migrating = null;
+    this.migrationTimer = null;
+    this.migrationClaim = null;
+    this.ghostTimer = null;
+    this.steppingDown = false;
     this.socialSig = '';
     this.dmSig = '';
     this.starting = false;
@@ -288,6 +304,7 @@ export class MenuScene extends Phaser.Scene {
       ['netConnClosed', (info) => this.onNetConnClosed(info)],
       ['netError', (data) => this.onNetError(data)],
       ['netClosed', () => this.onNetClosed()],
+      ['netRejoinFailed', () => this.onRejoinFailed()],
       ['rooms', (list) => this.onRooms(list)],
       ['chatLine', (line) => this.onChatLine(line)]
     ];
@@ -296,6 +313,8 @@ export class MenuScene extends Phaser.Scene {
     this.scale.on('resize', this.layout, this);
 
     this.events.once('shutdown', () => {
+      this.cancelMigration();
+      this.cancelGhostPrune();
       this.stopSocialPolling();
       this.stopRoomPolling();
       this.clearJoinWatchdog();
@@ -1555,11 +1574,21 @@ export class MenuScene extends Phaser.Scene {
   }
 
   leaveOnline() {
+    this.cancelMigration();
+    this.cancelGhostPrune();
+    // Host: hand the room to the player who has been in it longest before
+    // letting go of it.
+    const handed = this.hostRoom ? this.handOverHost(true) : null;
     this.stopPresence();
     this.stopRoomPolling();
     this.clearJoinWatchdog();
-    this.clearPublicAdvertisement();
-    closeNet();
+    if (handed) {
+      this.stopRoomHeartbeat();
+      releaseRoomSoon(420);
+    } else {
+      this.clearPublicAdvertisement();
+      closeNet();
+    }
     this.netPhase = 'idle';
     this.roomCode = '';
     this.joinCode = '';
@@ -1645,6 +1674,16 @@ export class MenuScene extends Phaser.Scene {
     this.roomHeartbeat = setInterval(() => {
       if (this.hostRoom && this.hostRoom.public) this.publishPublicAdvertisement();
     }, 5000);
+  }
+
+  /// Stops refreshing the public row without removing it — the new host takes
+  /// it over at the same address after a handover.
+  stopRoomHeartbeat() {
+    if (this.roomHeartbeat) {
+      clearInterval(this.roomHeartbeat);
+      this.roomHeartbeat = null;
+    }
+    this.publishedRoomPeer = '';
   }
 
   clearPublicAdvertisement() {
@@ -1769,25 +1808,32 @@ export class MenuScene extends Phaser.Scene {
     const players = Array.isArray(room.players) ? room.players : [];
     const c0 = players.filter((p) => p.team === 0).length;
     const c1 = players.filter((p) => p.team === 1).length;
-    const canStart = players.length >= 2 && c0 >= 1 && c1 >= 1;
+    const myId = selfPeerId();
+    const liveIds = isHost ? new Set(connectionIds()) : null;
+    const allHere = !isHost || players.every((p) => p.id === 'host' || liveIds.has(p.id));
+    const canStart = players.length >= 2 && c0 >= 1 && c1 >= 1 && allHere;
 
     const rows = players
       .map((p) => {
         const team = p.team === 1 ? 1 : 0;
-        const isMe = isHost ? p.id === 'host' : p.username === this.profile.username;
+        const isMe = this.steppingDown ? p.id === 'prev' : !!myId && p.id === myId;
         const assign = isHost
           ? `<span class="team-pick">
                <button class="team-btn orange ${team === 0 ? 'active' : ''}" data-action="assign-team" data-id="${esc(p.id)}" data-team="0" title="Orange team" aria-label="Move ${esc(p.username)} to Orange team" aria-pressed="${team === 0}"></button>
                <button class="team-btn white ${team === 1 ? 'active' : ''}" data-action="assign-team" data-id="${esc(p.id)}" data-team="1" title="White team" aria-label="Move ${esc(p.username)} to White team" aria-pressed="${team === 1}"></button>
              </span>`
           : '';
+        const makeHost =
+          isHost && p.id !== 'host'
+            ? `<button class="btn btn-ghost btn-sm host-btn" data-action="make-host" data-id="${esc(p.id)}" title="Give host to ${esc(p.username)}">Make host</button>`
+            : '';
         return `<li class="friend-row room-player">
           <span class="friend-avatar team-${team === 0 ? 'orange' : 'white'}">${esc(String(p.username).slice(0, 1).toUpperCase())}</span>
           <span class="friend-info">
-            <b>${esc(p.username)}${p.host || p.id === 'host' ? ` ${icon('crown', '#ffd166', 13)}` : ''}${isMe ? ' <span class="pill me">YOU</span>' : ''}</b>
-            <small>${team === 0 ? 'Orange team' : 'White team'}</small>
+            <b>${esc(p.username)}${p.id === 'host' ? ` ${icon('crown', '#ffd166', 13)}` : ''}${isMe ? ' <span class="pill me">YOU</span>' : ''}</b>
+            <small>${p.id === 'host' ? 'Host · ' : ''}${team === 0 ? 'Orange team' : 'White team'}</small>
           </span>
-          ${assign}
+          <span class="friend-actions">${assign}${makeHost}</span>
         </li>`;
       })
       .join('');
@@ -1812,11 +1858,17 @@ export class MenuScene extends Phaser.Scene {
         </div>
         ${codeBox}
         <div class="lobby-status" id="net-message">${
-          isHost
-            ? canStart
-              ? 'Assign teams, then start the battle when you are ready.'
-              : 'Wait for a rival, or assign at least one fighter to each team.'
-            : `Waiting for ${esc(room.hostName)} to start the battle…`
+          this.migrating === 'claim'
+            ? 'Taking over as host — opening the room again…'
+            : this.migrating === 'rejoin'
+              ? `Reconnecting to ${esc(room.hostName)}'s room…`
+              : isHost
+                ? canStart
+                  ? 'Assign teams, then start the battle when you are ready.'
+                  : allHere
+                    ? 'Wait for a rival, or assign at least one fighter to each team.'
+                    : 'Waiting for everyone to reconnect…'
+                : `Waiting for ${esc(room.hostName)} to start the battle…`
         }</div>
         <ul class="friend-list">${rows}</ul>
         <div class="lobby-chat">
@@ -1857,6 +1909,8 @@ export class MenuScene extends Phaser.Scene {
 
   startHosting(isPublic) {
     if (this.starting) return;
+    this.cancelMigration();
+    this.cancelGhostPrune();
     prepareOnline();
     this.netPhase = 'hosting';
     this.roomCode = '';
@@ -1871,6 +1925,8 @@ export class MenuScene extends Phaser.Scene {
 
   startJoining(target, label) {
     if (this.starting) return;
+    this.cancelMigration();
+    this.cancelGhostPrune();
     this.netPhase = 'joining';
     this.joinCode = label || target;
     this.room = null;
@@ -1973,11 +2029,322 @@ export class MenuScene extends Phaser.Scene {
     };
   }
 
+  /// The room as the other players see it: settings and the roster in join
+  /// order (host first), each fighter with the id the room knows them by and
+  /// their saved look, so the room can carry on when the host changes.
+  wireRoom(source) {
+    const r = source || this.hostRoom || this.room;
+    if (!r) return null;
+    return {
+      code: r.code,
+      public: !!r.public,
+      hostName: r.hostName,
+      status: r.status || 'lobby',
+      sword: r.sword === 'grid' ? 'grid' : 'free',
+      slowmo: !!r.slowmo,
+      players: (r.players || []).map((p) => ({
+        id: p.id,
+        username: p.username,
+        loadout: normalizeLoadout(p.loadout || this.profile.loadout),
+        team: p.team === 1 ? 1 : 0
+      }))
+    };
+  }
+
   broadcastRoom() {
     if (!this.hostRoom) return;
-    const info = this.publicRoomInfo();
-    if (info) broadcast({ t: 'room', room: info });
+    const room = this.wireRoom();
+    if (room) broadcast({ t: 'room', room });
     this.publishPublicAdvertisement();
+  }
+
+  // --- host transfer and migration -------------------------------------------
+
+  joinPayload() {
+    return { username: this.profile.username, loadout: normalizeLoadout(this.profile.loadout) };
+  }
+
+  /// Host: builds the room with the next host on top and tells everyone. The
+  /// next host is the player who has been in the room longest after the host.
+  /// With `leaving` the old host drops out of the roster as well.
+  handOverHost(leaving) {
+    if (!this.hostRoom) return null;
+    const me = this.hostRoom.players.find((p) => p.id === 'host');
+    const rest = this.hostRoom.players.filter((p) => p.id !== 'host');
+    if (!rest.length) return null;
+    const next = rest[0];
+    const players = [{ ...next, id: 'host', team: next.team === 1 ? 1 : 0 }];
+    if (!leaving && me) players.push({ ...me, id: 'prev', team: me.team === 1 ? 1 : 0 });
+    for (const p of rest) {
+      if (p.id !== next.id) players.push({ ...p });
+    }
+    const room = { ...this.hostRoom, hostName: next.username, status: 'lobby', players };
+    const wire = this.wireRoom(room);
+    if (wire) broadcast({ t: 'hostTransfer', to: next.id, room: wire });
+    return room;
+  }
+
+  /// Host: gives the room to another player and steps down to join it again
+  /// under the new host as a normal player.
+  makeHost(toId) {
+    if (!this.hostRoom || this.netPhase !== 'lobby' || this.migrating || !toId || toId === 'host') return;
+    const target = this.hostRoom.players.find((p) => p.id === toId);
+    if (!target) return;
+    const address = roomAddress() || hostPeerId();
+    const room = this.handOverHost(false);
+    if (!room || !address) return;
+    this.stopPresence();
+    this.stopRoomHeartbeat();
+    this.hostRoom = null;
+    this.room = room;
+    this.migrating = 'rejoin';
+    this.steppingDown = true;
+    haptic('guard');
+    sfx('tap');
+    this.render();
+    if (this.migrationTimer) clearTimeout(this.migrationTimer);
+    // Let the handover reach everyone, let go of the room's address, then
+    // join the room again under the new host.
+    this.migrationTimer = setTimeout(() => {
+      this.migrationTimer = null;
+      stepDownAsHost();
+      rejoinRoom(address, this.joinPayload(), { rejoin: 'prev', timeout: 20000 });
+    }, 420);
+  }
+
+  /// A host change is under way: the named player opens the room again at the
+  /// same address and everyone else gets ready to reconnect to it.
+  onHostTransfer(message) {
+    const room = message.room;
+    if (!room || !Array.isArray(room.players)) return;
+    const mine = selfPeerId();
+    this.cancelMigration();
+    const amNext = !!mine && message.to === mine;
+    haptic('guard');
+    this.hostRoom = null;
+    this.room = room;
+    this.netPhase = 'lobby';
+    if (amNext) {
+      this.startTakingOverHost(room, 500);
+      return;
+    }
+    this.migrating = 'rejoin';
+    if (this.screen === 'online') this.render();
+    this.scheduleRejoin(800, mine, 20000);
+  }
+
+  /// Starts trying to reach the room again at its address after `delay` ms.
+  scheduleRejoin(delay, rejoinId, timeout = 20000) {
+    cancelRejoin();
+    const address = roomAddress();
+    if (!address) {
+      this.finishMigrationFail();
+      return;
+    }
+    this.migrating = 'rejoin';
+    if (this.migrationTimer) clearTimeout(this.migrationTimer);
+    this.migrationTimer = setTimeout(() => {
+      this.migrationTimer = null;
+      if (this.migrating !== 'rejoin') return;
+      rejoinRoom(address, this.joinPayload(), { rejoin: rejoinId || '', timeout });
+    }, Math.max(0, delay));
+  }
+
+  /// The host's connection dropped with no handover: the player who has been
+  /// in the room longest after the host takes over.
+  beginSuccession() {
+    const room = this.room;
+    if (!room || this.migrating) return;
+    const candidates = (room.players || []).filter((p) => p.id !== 'host');
+    if (!candidates.length) {
+      this.finishMigrationFail();
+      return;
+    }
+    const mine = selfPeerId();
+    const found = candidates.findIndex((p) => p.id === mine);
+    const rank = found >= 0 ? found : candidates.length;
+    this.migrating = 'rejoin';
+    if (rank === 0) {
+      // Longest in the room: wait a moment in case a handover is still on its
+      // way, then take the room over.
+      this.startTakingOverHost(room, 1200);
+      return;
+    }
+    // Wait for the new host to open the room, and step in if nobody does.
+    this.scheduleRejoin(900, mine, 20000);
+    if (this.migrationClaim) clearTimeout(this.migrationClaim);
+    this.migrationClaim = setTimeout(() => {
+      this.migrationClaim = null;
+      if (this.migrating !== 'rejoin') return;
+      this.startTakingOverHost(room, 0);
+    }, 900 + Math.min(rank, 6) * 2400);
+  }
+
+  /// Opens the room again at its old address as its new host.
+  startTakingOverHost(room, delay = 0) {
+    if (!room) return;
+    const address = roomAddress();
+    if (!address) {
+      this.finishMigrationFail();
+      return;
+    }
+    const myId = selfPeerId();
+    if (this.migrationTimer) {
+      clearTimeout(this.migrationTimer);
+      this.migrationTimer = null;
+    }
+    if (this.migrationClaim) {
+      clearTimeout(this.migrationClaim);
+      this.migrationClaim = null;
+    }
+    this.migrating = 'claim';
+    this.netPhase = 'lobby';
+    this.room = room;
+    if (this.screen === 'online') this.render();
+    claimRoomAsHost(address, { delay, tries: 30, interval: 450 }).then((res) => {
+      if (!res || !res.ok) {
+        if (res && res.cancelled) return;
+        // Someone else opened it first: go back to waiting for the room.
+        this.migrating = 'rejoin';
+        this.scheduleRejoin(300, myId, 12000);
+        return;
+      }
+      this.finishTakingOverHost(room, myId);
+    });
+  }
+
+  /// This player now holds the room: put them at the top of the roster and
+  /// wait for everyone to reconnect to the same address.
+  finishTakingOverHost(room, myId) {
+    this.cancelMigration();
+    const roster = Array.isArray(room.players) ? room.players : [];
+    const byId = roster.find((p) => p.id === myId);
+    const me = byId || roster.find((p) => p.id === 'host');
+    const rest = roster.filter((p) => p !== me && p.id !== 'host');
+    const players = [
+      {
+        id: 'host',
+        username: this.profile.username,
+        loadout: normalizeLoadout(me && me.loadout ? me.loadout : this.profile.loadout),
+        team: me && me.team === 1 ? 1 : 0
+      },
+      ...rest.map((p) => ({ ...p, team: p.team === 1 ? 1 : 0 }))
+    ];
+    this.hostRoom = {
+      code: room.code || '',
+      public: !!room.public,
+      hostName: this.profile.username,
+      status: 'lobby',
+      sword: room.sword === 'grid' ? 'grid' : 'free',
+      slowmo: !!room.slowmo,
+      players
+    };
+    this.room = this.hostRoom;
+    this.netPhase = 'lobby';
+    this.netError = '';
+    this.netMessage = '';
+    this.publishPresence();
+    this.startPresenceTimer();
+    if (this.hostRoom.public) {
+      this.startRoomHeartbeat();
+      this.publishPublicAdvertisement();
+    }
+    this.scheduleGhostPrune();
+    this.showLobbyAfterMigration();
+    this.broadcastRoom();
+    haptic('guard');
+    sfx('win');
+    this.showToast('You are the host now.');
+  }
+
+  /// Brings the room lobby back on screen for the new host, ending any duel
+  /// that the host change interrupted.
+  showLobbyAfterMigration() {
+    const fight = this.scene.get('Fight');
+    if (fight && this.scene.isActive('Fight')) {
+      fight.leaving = true;
+      if (fight.applyTimeScale) fight.applyTimeScale(1);
+      this.scene.stop('Fight');
+    }
+    if (this.root) this.root.style.display = '';
+    this.starting = false;
+    this.keepNet = true;
+    this.netPhase = 'lobby';
+    this.screen = 'online';
+    this.render();
+  }
+
+  /// The room could not be carried on: back to the online screen with a note.
+  finishMigrationFail() {
+    this.cancelMigration();
+    this.cancelGhostPrune();
+    this.stopPresence();
+    this.clearPublicAdvertisement();
+    closeNet();
+    const fight = this.scene.get('Fight');
+    if (fight && this.scene.isActive('Fight')) {
+      fight.leaving = true;
+      this.scene.stop('Fight');
+    }
+    this.netPhase = 'idle';
+    this.room = null;
+    this.hostRoom = null;
+    this.roomCode = '';
+    this.joinCode = '';
+    this.netError = 'The host left the room.';
+    this.netMessage = '';
+    this.starting = false;
+    this.keepNet = false;
+    if (this.root) this.root.style.display = '';
+    this.screen = 'online';
+    prepareOnline();
+    startBrowsing();
+    this.render();
+  }
+
+  onRejoinFailed() {
+    if (this.migrating !== 'rejoin') return;
+    this.finishMigrationFail();
+  }
+
+  /// Clears a host change that is in progress, on either side.
+  cancelMigration() {
+    if (this.migrationTimer) {
+      clearTimeout(this.migrationTimer);
+      this.migrationTimer = null;
+    }
+    if (this.migrationClaim) {
+      clearTimeout(this.migrationClaim);
+      this.migrationClaim = null;
+    }
+    cancelRejoin();
+    cancelClaim();
+    this.migrating = null;
+    this.steppingDown = false;
+  }
+
+  /// New host: after everyone has had time to reconnect, drop any player who
+  /// never made it back so they cannot end up in the next battle as a ghost.
+  scheduleGhostPrune() {
+    this.cancelGhostPrune();
+    this.ghostTimer = setTimeout(() => {
+      this.ghostTimer = null;
+      if (!this.hostRoom) return;
+      const live = new Set(connectionIds());
+      const before = this.hostRoom.players.length;
+      this.hostRoom.players = this.hostRoom.players.filter((p) => p.id === 'host' || live.has(p.id));
+      if (this.hostRoom.players.length !== before) {
+        this.broadcastRoom();
+        if (this.screen === 'online') this.render();
+      }
+    }, 22000);
+  }
+
+  cancelGhostPrune() {
+    if (this.ghostTimer) {
+      clearTimeout(this.ghostTimer);
+      this.ghostTimer = null;
+    }
   }
 
   onNetReady(data) {
@@ -2020,7 +2387,7 @@ export class MenuScene extends Phaser.Scene {
 
   onNetConnOpened(info) {
     if (this.starting || !this.hostRoom || !info || !info.id) return;
-    const room = this.publicRoomInfo();
+    const room = this.wireRoom();
     if (room) sendTo(info.id, { t: 'room', room });
   }
 
@@ -2041,21 +2408,30 @@ export class MenuScene extends Phaser.Scene {
 
     if (this.hostRoom && this.netPhase === 'lobby') {
       if (message.t === 'dir') {
-        const room = this.publicRoomInfo();
+        const room = this.wireRoom();
         if (room && fromId) sendTo(fromId, { t: 'room', room });
         return;
       }
       if (message.t === 'join') {
         const id = fromId || '';
         if (!id) return;
-        if (this.hostRoom.status !== 'lobby') {
-          sendTo(id, { t: 'reject', reason: 'That room is already battling.' });
+        const rejoinId = typeof message.rejoin === 'string' ? message.rejoin : '';
+        // A player coming back after a host change: keep their place, team
+        // and look exactly as they were.
+        const returning =
+          this.hostRoom.players.find((p) => p.id === id) ||
+          (rejoinId ? this.hostRoom.players.find((p) => p.id === rejoinId && p.id !== 'host') : null);
+        if (returning) {
+          if (returning.id !== id) returning.id = id;
+          sendTo(id, { t: 'joined', code: this.hostRoom.code, public: this.hostRoom.public, hostName: this.hostRoom.hostName });
+          sendTo(id, { t: 'room', room: this.wireRoom() });
+          if (rejoinId) sendTo(id, { t: 'lobby' });
+          this.broadcastRoom();
+          if (this.screen === 'online') this.render();
           return;
         }
-        const existing = this.hostRoom.players.find((p) => p.id === id);
-        if (existing) {
-          sendTo(id, { t: 'joined', code: this.hostRoom.code, public: this.hostRoom.public, hostName: this.hostRoom.hostName });
-          sendTo(id, { t: 'room', room: this.publicRoomInfo() });
+        if (this.hostRoom.status !== 'lobby') {
+          sendTo(id, { t: 'reject', reason: 'That room is already battling.' });
           return;
         }
         if (this.hostRoom.players.length >= MAX_ROOM_PLAYERS) {
@@ -2088,15 +2464,22 @@ export class MenuScene extends Phaser.Scene {
     }
 
     if (this.netPhase === 'joining' || this.netPhase === 'lobby') {
+      if (message.t === 'hostTransfer' && message.room) {
+        this.onHostTransfer(message);
+        return;
+      }
       if (message.t === 'joined') {
+        const prev = this.room || {};
         this.netPhase = 'lobby';
         this.room = {
+          ...prev,
           code: message.code || this.joinCode,
           public: !!message.public,
           hostName: message.hostName || 'Host',
           status: 'lobby',
-          players: []
+          players: Array.isArray(prev.players) ? prev.players : []
         };
+        this.cancelMigration();
         if (this.screen === 'online') this.render();
         return;
       }
@@ -2140,6 +2523,7 @@ export class MenuScene extends Phaser.Scene {
 
   onNetError(data) {
     if (this.starting) return;
+    this.cancelMigration();
     this.clearJoinWatchdog();
     this.stopPresence();
     this.clearPublicAdvertisement();
@@ -2160,6 +2544,15 @@ export class MenuScene extends Phaser.Scene {
   onNetClosed() {
     if (this.starting) return;
     this.clearJoinWatchdog();
+    if (this.netPhase === 'lobby' && this.migrating) return;
+    if (this.netPhase === 'lobby' && this.room) {
+      // The host's connection dropped without a handover: whoever has been in
+      // the room longest after the host takes it over.
+      const others = (this.room.players || []).filter((p) => p.id !== 'host');
+      if (others.length) this.beginSuccession();
+      else this.finishMigrationFail();
+      return;
+    }
     this.stopPresence();
     this.clearPublicAdvertisement();
     if (this.netPhase === 'lobby' || this.netPhase === 'joining') {
@@ -2249,7 +2642,9 @@ export class MenuScene extends Phaser.Scene {
 
   startRoomMatch() {
     if (this.starting || !this.hostRoom || this.hostRoom.status !== 'lobby') return;
-    const players = this.hostRoom.players;
+    const live = new Set(connectionIds());
+    const players = this.hostRoom.players.filter((p) => p.id === 'host' || live.has(p.id));
+    if (players.length !== this.hostRoom.players.length) this.hostRoom.players = players;
     if (players.length < 2) return;
     const c0 = players.filter((p) => p.team === 0).length;
     const c1 = players.length - c0;
@@ -2337,6 +2732,17 @@ export class MenuScene extends Phaser.Scene {
     this.stopRoomPolling();
     this.clearJoinWatchdog();
     this.stopPresence();
+    this.cancelMigration();
+    this.cancelGhostPrune();
+    // Host: pass the room on to whoever has been in it longest before leaving.
+    const handed = this.hostRoom ? this.handOverHost(true) : null;
+    if (handed) {
+      this.stopRoomHeartbeat();
+      releaseRoomSoon(420);
+    } else {
+      this.clearPublicAdvertisement();
+      closeNet();
+    }
     this.netPhase = 'idle';
     this.room = null;
     this.hostRoom = null;
@@ -2621,6 +3027,9 @@ export class MenuScene extends Phaser.Scene {
         break;
       case 'assign-team':
         this.assignTeam(target.dataset.id, Number(target.dataset.team));
+        break;
+      case 'make-host':
+        this.makeHost(target.dataset.id);
         break;
       case 'start-room':
         this.startRoomMatch();

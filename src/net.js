@@ -9,7 +9,7 @@
 // fromId), 'netConnOpened' {id}, 'netConnClosed' {id}, 'netClosed',
 // 'netError' {message}, 'rooms' (array of public rooms).
 
-import { bus } from './bus.js?v=20261231s';
+import { bus } from './bus.js?v=20261231t';
 
 const PREFIX = 'bq4-';
 const PUB_PREFIX = 'bq4pub-';
@@ -36,7 +36,12 @@ export const net = {
   joining: null,
   privateWaiters: [],
   sessionToken: 0,
-  intentional: false
+  intentional: false,
+  roomPeerId: '', // the peer id of the room's host (kept through a host change)
+  claiming: false, // a new host is reclaiming the room's address
+  rejoinToken: 0,
+  rejoinPeer: '',
+  rejoinFail: null
 };
 
 function randomCode() {
@@ -121,12 +126,16 @@ function ensureBrowsePeer() {
         bus.emit('netError', { message: 'No room found with that code.' });
         return;
       }
+      if (net.rejoinPeer && msg.includes(net.rejoinPeer)) {
+        if (net.rejoinFail) net.rejoinFail();
+        return;
+      }
       for (const slotId of [...net.pubConns.keys()]) {
         if (msg.includes(slotId)) dropSlot(slotId);
       }
       return;
     }
-    if (net.role === 'client') {
+    if (net.role === 'client' && !net.rejoinPeer && !net.claiming) {
       bus.emit('netError', { message: describe(err) });
     }
   });
@@ -358,7 +367,9 @@ export async function hostRoom(isPublic) {
     return;
   }
   stopBrowsing();
-  const token = net.sessionToken;
+  cancelRejoin();
+  cancelClaim();
+  const token = ++net.sessionToken;
 
   if (!isPublic) {
     ensurePrivatePeer();
@@ -368,6 +379,7 @@ export async function hostRoom(isPublic) {
       net.mode = 'private';
       net.code = peer._roomCode || net.privateCode;
       net.hostPeer = peer;
+      net.roomPeerId = peer.id ? String(peer.id) : '';
       net.conns.clear();
       bindHostPeer(peer);
       bus.emit('netReady', { code: net.code, public: false });
@@ -396,6 +408,7 @@ export async function hostRoom(isPublic) {
     net.mode = 'public';
     net.code = 'PUB' + result.slot;
     net.hostPeer = peer;
+    net.roomPeerId = String(peer.id || PUB_PREFIX + result.slot);
     net.conns.clear();
     bindHostPeer(peer);
     bus.emit('netReady', { code: net.code, public: true });
@@ -442,6 +455,9 @@ export function joinRoom(target, profile) {
     return;
   }
   prepareOnline();
+  cancelRejoin();
+  cancelClaim();
+  net.sessionToken++;
   const raw = String(target || '').trim();
   const directPeer = raw.startsWith(PUB_PREFIX);
   const clean = directPeer ? raw : raw.toUpperCase();
@@ -457,6 +473,7 @@ export function joinRoom(target, profile) {
   net.role = 'client';
   net.mode = isPubCode || directPeer ? 'public' : 'private';
   net.joining = peerId;
+  net.roomPeerId = peerId;
   net.code = isPubCode ? clean : directPeer ? 'PUB' + clean.slice(PUB_PREFIX.length) : clean.slice(PREFIX.length);
 
   let conn = reuse;
@@ -530,6 +547,252 @@ export function hostPeerId() {
   return net.hostPeer && net.hostPeer.id ? String(net.hostPeer.id) : '';
 }
 
+/// The address of the room this device is in — the host peer's id, which a
+/// new host claims again after the old one steps down.
+export function roomAddress() {
+  return net.roomPeerId || '';
+}
+
+/// This device's id in the room: 'host' while hosting, otherwise its own peer
+/// id, which is what the host's connection table calls it.
+export function selfPeerId() {
+  if (net.role === 'host') return 'host';
+  return net.browsePeer && net.browsePeer.id ? String(net.browsePeer.id) : '';
+}
+
+/// Stops trying to reach a room again.
+export function cancelRejoin() {
+  net.rejoinToken++;
+  net.rejoinPeer = '';
+  net.rejoinFail = null;
+}
+
+/// Stops a host claim that is still waiting for the room's address.
+export function cancelClaim() {
+  if (!net.claiming) return;
+  net.claiming = false;
+  net.sessionToken++;
+}
+
+/// Host: drops the role and releases the room's address right away, without
+/// touching the peers used to browse or join other rooms.
+export function stepDownAsHost() {
+  if (net.role !== 'host') return;
+  const hostPeer = net.hostPeer;
+  net.hostPeer = null;
+  net.hostId = '';
+  for (const conn of net.conns.values()) closeConn(conn);
+  net.conns.clear();
+  net.role = null;
+  if (hostPeer) {
+    if (net.privatePeer === hostPeer) {
+      net.privatePeer = null;
+      net.privateReady = false;
+    }
+    destroyPeer(hostPeer);
+  }
+}
+
+/// Host: lets go of the room after a short pause, so the handover message has
+/// time to reach the other players before the address is released.
+export function releaseRoomSoon(delay = 420) {
+  if (net.role !== 'host') return false;
+  const hostPeer = net.hostPeer;
+  const conns = [...net.conns.values()];
+  net.hostPeer = null;
+  net.hostId = '';
+  net.conns.clear();
+  net.role = null;
+  net.mode = null;
+  net.code = '';
+  net.roomPeerId = '';
+  if (hostPeer && net.privatePeer === hostPeer) {
+    net.privatePeer = null;
+    net.privateReady = false;
+  }
+  setTimeout(() => {
+    for (const conn of conns) closeConn(conn);
+    if (hostPeer) destroyPeer(hostPeer);
+  }, delay);
+  return true;
+}
+
+/// Takes over a room's address as its new host, trying again while the old
+/// host still holds it. Resolves { ok: true } once the room is open again.
+export function claimRoomAsHost(peerId, opts = {}) {
+  if (!peerId || typeof Peer === 'undefined') return Promise.resolve({ ok: false });
+  stopBrowsing();
+  cancelRejoin();
+  if (net.hostConn) {
+    const old = net.hostConn;
+    net.hostConn = null;
+    closeConn(old);
+  }
+  net.sessionToken++;
+  const token = net.sessionToken;
+  const claimId = (net.claimId = (net.claimId || 0) + 1);
+  net.claiming = true;
+  net.role = 'client';
+  const tries = opts.tries || 30;
+  const interval = opts.interval || 450;
+  const delay = opts.delay || 0;
+  return new Promise((resolve) => {
+    let attempt = 0;
+    const finish = (result) => {
+      if (net.claimId === claimId) net.claiming = false;
+      resolve(result);
+    };
+    const run = () => {
+      if (!net.claiming || token !== net.sessionToken) {
+        finish({ ok: false, cancelled: true });
+        return;
+      }
+      const peer = new Peer(peerId, { debug: 1 });
+      let settled = false;
+      const retry = () => {
+        if (settled) return;
+        settled = true;
+        destroyPeer(peer);
+        attempt += 1;
+        if (attempt >= tries) {
+          if (token === net.sessionToken) net.role = null;
+          finish({ ok: false });
+          return;
+        }
+        setTimeout(run, interval);
+      };
+      peer.on('open', () => {
+        if (settled) return;
+        settled = true;
+        if (!net.claiming || token !== net.sessionToken) {
+          destroyPeer(peer);
+          finish({ ok: false, cancelled: true });
+          return;
+        }
+        net.role = 'host';
+        net.mode = peerId.startsWith(PUB_PREFIX) ? 'public' : 'private';
+        net.code = net.mode === 'public' ? 'PUB' + peerId.slice(PUB_PREFIX.length) : peerId.slice(PREFIX.length);
+        net.roomPeerId = peerId;
+        net.hostPeer = peer;
+        net.hostId = '';
+        net.conns.clear();
+        bindHostPeer(peer);
+        finish({ ok: true });
+      });
+      peer.on('error', retry);
+    };
+    if (delay > 0) setTimeout(run, delay);
+    else run();
+  });
+}
+
+/// Client: keeps trying to reach the room's new host at `peerId`, sending the
+/// join again and again until it answers or `timeout` ms pass. Emits
+/// 'netRejoinFailed' when nobody opens the room in time.
+export function rejoinRoom(peerId, profile, opts = {}) {
+  if (!peerId || typeof Peer === 'undefined') {
+    bus.emit('netRejoinFailed');
+    return;
+  }
+  stopBrowsing();
+  if (net.hostConn) {
+    const old = net.hostConn;
+    net.hostConn = null;
+    closeConn(old);
+  }
+  net.role = 'client';
+  net.mode = peerId.startsWith(PUB_PREFIX) ? 'public' : 'private';
+  net.roomPeerId = peerId;
+  net.joining = null;
+  const token = (net.rejoinToken = (net.rejoinToken || 0) + 1);
+  const interval = opts.interval || 600;
+  const deadline = Date.now() + (opts.timeout || 20000);
+  const rejoinId = opts.rejoin || '';
+
+  const fail = () => {
+    if (net.rejoinToken !== token) return;
+    net.rejoinPeer = '';
+    net.rejoinFail = null;
+    net.role = null;
+    bus.emit('netRejoinFailed');
+  };
+
+  const attempt = () => {
+    if (net.rejoinToken !== token) return;
+    if (Date.now() > deadline) {
+      fail();
+      return;
+    }
+    const peer = ensureBrowsePeer();
+    if (!peer || peer.destroyed) {
+      setTimeout(attempt, interval);
+      return;
+    }
+    let conn = null;
+    try {
+      conn = peer.connect(peerId, { reliable: true });
+    } catch (error) {
+      conn = null;
+    }
+    if (!conn) {
+      setTimeout(attempt, interval);
+      return;
+    }
+    let opened = false;
+    let retried = false;
+    let joinedIn = false;
+    const next = () => {
+      if (opened || retried) return;
+      retried = true;
+      if (net.rejoinFail === next) net.rejoinFail = null;
+      closeConn(conn);
+      if (net.rejoinToken === token) setTimeout(attempt, interval);
+    };
+    net.rejoinPeer = peerId;
+    net.rejoinFail = next;
+    conn.on('open', () => {
+      if (retried) return;
+      opened = true;
+      if (net.rejoinFail === next) net.rejoinFail = null;
+      net.hostConn = conn;
+      try {
+        conn.send({ t: 'join', profile, rejoin: rejoinId });
+      } catch (error) {
+        // PeerJS buffers until the channel is open.
+      }
+      bus.emit('netConnected');
+    });
+    conn.on('data', (data) => {
+      if (net.hostConn !== conn) return;
+      if (data && data.t === 'joined') {
+        joinedIn = true;
+        net.rejoinPeer = '';
+        net.rejoinFail = null;
+      }
+      bus.emit('netData', data, null);
+    });
+    conn.on('close', () => {
+      if (net.hostConn === conn) {
+        net.hostConn = null;
+        if (joinedIn) {
+          bus.emit('netConnClosed', { id: peerId });
+          bus.emit('netClosed');
+        } else if (net.rejoinToken === token) {
+          // Dropped before the room answered: try again.
+          if (net.rejoinToken === token) setTimeout(attempt, interval);
+        }
+      } else if (!opened) {
+        next();
+      }
+    });
+    conn.on('error', () => next());
+    setTimeout(() => {
+      if (!opened) next();
+    }, 2400);
+  };
+  attempt();
+}
+
 export function connectionIds() {
   return [...net.conns.keys()];
 }
@@ -556,6 +819,9 @@ export function closeNet() {
   net.code = '';
   net.hostId = '';
   net.joining = null;
+  net.roomPeerId = '';
+  net.claiming = false;
+  cancelRejoin();
   net.privateWaiters = [];
   net.pubConns.clear();
   net.rooms.clear();

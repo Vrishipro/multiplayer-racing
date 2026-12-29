@@ -3,11 +3,11 @@
 // rival's body and ringing off the rival's blade when the two swords meet, in
 // a close over-the-shoulder duel camera with an optional first-person view.
 
-import { session, localIndex } from '../session.js?v=20261231s';
-import { bus } from '../bus.js?v=20261231s';
-import { send, broadcast, closeNet } from '../net.js?v=20261231s';
-import { haptic } from '../haptics.js?v=20261231s';
-import { sfx, unlockAudio } from '../sfx.js?v=20261231s';
+import { session, localIndex } from '../session.js?v=20261231t';
+import { bus } from '../bus.js?v=20261231t';
+import { send, broadcast } from '../net.js?v=20261231t';
+import { haptic } from '../haptics.js?v=20261231t';
+import { sfx, unlockAudio } from '../sfx.js?v=20261231t';
 import {
   DuelSim,
   DuelAI,
@@ -27,14 +27,14 @@ import {
   FURY_DAMAGE,
   PARRY_CD,
   mirrorQ
-} from '../duel.js?v=20261231s';
-import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20261231s';
-import { recordResult, getCurrentProfile } from '../accounts.js?v=20261231s';
-import { unlockOmega, unlockBlitz } from '../omega.js?v=20261231s';
-import { iconDataURI } from '../icons.js?v=20261231s';
-import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20261231s';
-import { TutorialCoach, SparringDummy } from '../tutorial.js?v=20261231s';
-import { START_X, lineBlocked } from '../arena.js?v=20261231s';
+} from '../duel.js?v=20261231t';
+import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20261231t';
+import { recordResult, getCurrentProfile } from '../accounts.js?v=20261231t';
+import { unlockOmega, unlockBlitz } from '../omega.js?v=20261231t';
+import { iconDataURI } from '../icons.js?v=20261231t';
+import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20261231t';
+import { TutorialCoach, SparringDummy } from '../tutorial.js?v=20261231t';
+import { START_X, lineBlocked } from '../arena.js?v=20261231t';
 import {
   FLOOR_Y,
   STANCE_POSES,
@@ -45,7 +45,7 @@ import {
   projectPoint,
   renderWorld,
   paletteFor
-} from '../engine3d.js?v=20261231s';
+} from '../engine3d.js?v=20261231t';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 const FONT = "'Trebuchet MS', 'Avenir Next', system-ui, sans-serif";
@@ -3586,9 +3586,8 @@ export class FightScene extends Phaser.Scene {
       } catch (error) {
         // The channel may already be closing.
       }
-      // Leaving the room for good: close the net and go back to the menu,
-      // which has been running underneath the duel all along.
-      closeNet();
+      // The menu owns the room: for the host it hands the room to the player
+      // who has been in it longest, then closes or releases the connection.
       const menu = this.scene.get('Menu');
       this.scene.stop();
       if (menu && menu.resetToHome) menu.resetToHome();

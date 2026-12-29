@@ -1623,6 +1623,23 @@ kbd {
   box-shadow: 0 0 0 2px rgba(79, 242, 255, 0.45), 0 0 14px rgba(255, 255, 255, 0.25);
 }
 
+.host-btn {
+  min-height: 30px;
+  padding: 4px 9px;
+  font-size: 0.68rem;
+  line-height: 1.1;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 209, 102, 0.45);
+  background: rgba(255, 209, 102, 0.12);
+  color: #ffe6a8;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.host-btn:hover {
+  background: rgba(255, 209, 102, 0.22);
+}
+
 .pill.me {
   background: rgba(79, 242, 255, 0.2);
   border-color: rgba(79, 242, 255, 0.5);
