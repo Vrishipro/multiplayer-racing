@@ -2,8 +2,8 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20271230c';
-import { bus } from '../bus.js?v=20271230c';
+import { session } from '../session.js?v=20271230d';
+import { bus } from '../bus.js?v=20271230d';
 import {
   prepareOnline,
   startBrowsing,
@@ -25,8 +25,8 @@ import {
   stepDownAsHost,
   releaseRoomSoon,
   connectionIds
-} from '../net.js?v=20271230c';
-import { iconDataURI } from '../icons.js?v=20271230c';
+} from '../net.js?v=20271230d';
+import { iconDataURI } from '../icons.js?v=20271230d';
 import {
   ARMORS,
   TRIMS,
@@ -35,24 +35,24 @@ import {
   BLADES,
   cloneLoadout,
   normalizeLoadout
-} from '../art.js?v=20271230c';
-import { drawKnightPreview } from '../engine3d.js?v=20271230c';
-import * as accounts from '../accounts.js?v=20271230c';
-import { haptic } from '../haptics.js?v=20271230c';
-import { sfx, unlockAudio } from '../sfx.js?v=20271230c';
+} from '../art.js?v=20271230d';
+import { drawKnightPreview } from '../engine3d.js?v=20271230d';
+import * as accounts from '../accounts.js?v=20271230d';
+import { haptic } from '../haptics.js?v=20271230d';
+import { sfx, unlockAudio } from '../sfx.js?v=20271230d';
 import {
   mountGoogleButton,
   onGoogleCredential,
   signInWithApple,
   googleSignInReady,
   appleSignInReady
-} from '../oauth.js?v=20271230c';
-import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20271230c';
-import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20271230c';
-import * as cloud from '../cloud.js?v=20271230c';
-import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20271230c';
-import * as friends from '../friends.js?v=20271230c';
-import * as rooms from '../rooms.js?v=20271230c';
+} from '../oauth.js?v=20271230d';
+import { saveGoogleClientId, saveAppleServicesId } from '../auth-config.js?v=20271230d';
+import { omegaUnlocked, blitzUnlocked } from '../omega.js?v=20271230d';
+import * as cloud from '../cloud.js?v=20271230d';
+import { chatLog, clearChat, cleanChatText, pushChat } from '../chat.js?v=20271230d';
+import * as friends from '../friends.js?v=20271230d';
+import * as rooms from '../rooms.js?v=20271230d';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
@@ -287,6 +287,16 @@ export class MenuScene extends Phaser.Scene {
     session.graphics = this.graphicsPref;
 
     this.bg = this.add.image(0, 0, 'bg-sky3d').setOrigin(0.5, 0.5).setDepth(0).setTint(0x8e97b6);
+    // Online duels are launched on top of the menu so the room stays
+    // answerable. While the duel runs, the menu's backdrop is hidden: the
+    // Phaser canvas is transparent and sits above the WebGL view, so a
+    // visible backdrop would paint straight over the 3D arena.
+    const fightScene = this.scene.get('Fight');
+    if (fightScene && fightScene.events) {
+      fightScene.events.on('shutdown', () => {
+        if (this.bg) this.bg.setVisible(true);
+      });
+    }
     this.embers = null;
 
     this.root = document.createElement('div');
@@ -489,7 +499,7 @@ export class MenuScene extends Phaser.Scene {
 
     this.root.innerHTML = `
       <div class="menu-top">
-        <button class="brand-mini" data-action="home"><img class="brand-logo" src="assets/logo-mark.svg?v=20271230c" alt=""><span>SWORD CLASH</span></button>
+        <button class="brand-mini" data-action="home"><img class="brand-logo" src="assets/logo-mark.svg?v=20271230d" alt=""><span>SWORD CLASH</span></button>
         ${chip}
       </div>
       <main class="menu-main">${body}</main>
@@ -667,7 +677,7 @@ export class MenuScene extends Phaser.Scene {
     return `
       <section class="hero">
         <div class="kicker">${icon('swords', '#ffd166', 15)} 3D SWORD FIGHT</div>
-        <img class="hero-logo" src="assets/logo.svg?v=20271230c" alt="Sword Clash" draggable="false">
+        <img class="hero-logo" src="assets/logo.svg?v=20271230d" alt="Sword Clash" draggable="false">
         <p class="tagline">A neon arena and a blade that follows your pointer. Sweep it through your rival to cut. Catch their blade with yours to block.</p>
       </section>
       <section class="menu-card home-card">
@@ -2834,6 +2844,7 @@ export class MenuScene extends Phaser.Scene {
     // The menu keeps running underneath the duel so the room stays answerable
     // while the blades are out: the host can take everyone back to the lobby
     // and chat keeps working without dropping a single connection.
+    if (this.bg) this.bg.setVisible(false);
     this.scene.launch('Fight');
     this.starting = false;
   }
@@ -2841,6 +2852,7 @@ export class MenuScene extends Phaser.Scene {
   /// Brings the room lobby back on screen when the host returns the room to
   /// the lobby (or a client is sent back), keeping every connection alive.
   resumeLobby() {
+    if (this.bg) this.bg.setVisible(true);
     if (this.root) this.root.style.display = '';
     this.screen = 'online';
     this.netPhase = 'lobby';
@@ -2855,6 +2867,7 @@ export class MenuScene extends Phaser.Scene {
   /// Called when a player leaves an online duel for the main menu: the menu
   /// was running underneath, so it just shows home again with a clean room.
   resetToHome() {
+    if (this.bg) this.bg.setVisible(true);
     this.stopSocialPolling();
     this.stopRoomPolling();
     this.clearJoinWatchdog();
@@ -3072,7 +3085,7 @@ export class MenuScene extends Phaser.Scene {
         haptic('tick');
         sfx('tap');
         // The trailer is its own page beside the game.
-        window.location.href = 'trailer.html?v=20271230c';
+        window.location.href = 'trailer.html?v=20271230d';
         break;
       case 'online':
         this.openOnline();
