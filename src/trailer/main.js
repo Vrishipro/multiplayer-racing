@@ -2,9 +2,9 @@
 // steps the deterministic trailer frame by frame on this canvas and pulls the
 // synthesized soundtrack out as WAV, so the MP4 is built without a screen.
 
-import { Stage, DW, DH } from './stage.js?v=20270301d';
-import { renderScoreWav } from './score.js?v=20270301d';
-import { DURATION } from './script.js?v=20270301d';
+import { Stage, DW, DH } from './stage.js?v=20271230c';
+import { renderScoreWav } from './score.js?v=20271230c';
+import { DURATION } from './script.js?v=20271230c';
 
 const canvas = document.getElementById('frame');
 const stage = new Stage(canvas);

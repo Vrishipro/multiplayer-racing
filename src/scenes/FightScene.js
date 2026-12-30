@@ -3,11 +3,11 @@
 // rival's body and ringing off the rival's blade when the two swords meet, in
 // a close over-the-shoulder duel camera with an optional first-person view.
 
-import { session, localIndex } from '../session.js?v=20270301d';
-import { bus } from '../bus.js?v=20270301d';
-import { send, broadcast } from '../net.js?v=20270301d';
-import { haptic } from '../haptics.js?v=20270301d';
-import { sfx, unlockAudio } from '../sfx.js?v=20270301d';
+import { session, localIndex } from '../session.js?v=20271230c';
+import { bus } from '../bus.js?v=20271230c';
+import { send, broadcast } from '../net.js?v=20271230c';
+import { haptic } from '../haptics.js?v=20271230c';
+import { sfx, unlockAudio } from '../sfx.js?v=20271230c';
 import {
   DuelSim,
   DuelAI,
@@ -27,14 +27,15 @@ import {
   FURY_DAMAGE,
   PARRY_CD,
   mirrorQ
-} from '../duel.js?v=20270301d';
-import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20270301d';
-import { recordResult, getCurrentProfile } from '../accounts.js?v=20270301d';
-import { unlockOmega, unlockBlitz } from '../omega.js?v=20270301d';
-import { iconDataURI } from '../icons.js?v=20270301d';
-import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20270301d';
-import { TutorialCoach, SparringDummy } from '../tutorial.js?v=20270301d';
-import { START_X, lineBlocked } from '../arena.js?v=20270301d';
+} from '../duel.js?v=20271230c';
+import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20271230c';
+import { recordResult, getCurrentProfile } from '../accounts.js?v=20271230c';
+import { unlockOmega, unlockBlitz } from '../omega.js?v=20271230c';
+import { iconDataURI } from '../icons.js?v=20271230c';
+import { getGpu3D } from '../gpu3d.js?v=20271230c';
+import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20271230c';
+import { TutorialCoach, SparringDummy } from '../tutorial.js?v=20271230c';
+import { START_X, lineBlocked } from '../arena.js?v=20271230c';
 import {
   FLOOR_Y,
   STANCE_POSES,
@@ -45,7 +46,7 @@ import {
   projectPoint,
   renderWorld,
   paletteFor
-} from '../engine3d.js?v=20270301d';
+} from '../engine3d.js?v=20271230c';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 const FONT = "'Trebuchet MS', 'Avenir Next', system-ui, sans-serif";
@@ -286,6 +287,23 @@ export class FightScene extends Phaser.Scene {
     this.arenaProj = null;
     this.embers = null;
     this.rain = null;
+
+    // GPU renderer: the arena and fighters are drawn by WebGL when available.
+    // If it cannot start, the software renderer below carries on as before.
+    this.gpu = null;
+    this.gpuFailed = false;
+    try {
+      this.gpu = getGpu3D(document.getElementById('stage'));
+      if (this.gpu) {
+        this.gpu.setQuality(this.graphicsMode);
+        this.gpu.resize(this.W, this.H);
+        this.gpu.setArena(this.arenaPolys);
+        this.gpu.show(true);
+        this.bg.setVisible(false);
+      }
+    } catch (err) {
+      this.gpu = null;
+    }
 
     this.torchGlows = this.arenaData.glows.map((g) =>
       this.add
@@ -560,6 +578,7 @@ export class FightScene extends Phaser.Scene {
       if (this.canvasMouseDown) this.game.canvas.removeEventListener('mousedown', this.canvasMouseDown);
       if (this.windowMouseUp) window.removeEventListener('mouseup', this.windowMouseUp);
       if (this.canvasContext) this.game.canvas.removeEventListener('contextmenu', this.canvasContext);
+      if (this.gpu) this.gpu.hide();
       this.destroyFightChat();
     });
 
@@ -581,6 +600,7 @@ export class FightScene extends Phaser.Scene {
     this.W = W;
     this.H = H;
     this.cameras.resize(W, H);
+    if (this.gpu) this.gpu.resize(W, H);
 
     const skyScale = Math.max(W / 1024, H / 768);
     this.bg.setDisplaySize(1024 * skyScale, 768 * skyScale).setPosition(W / 2, H / 2);
@@ -2741,18 +2761,37 @@ export class FightScene extends Phaser.Scene {
       cam.W +
       'x' +
       cam.H;
-    if (this.highGraphics) {
-      // High graphics lights the arena with the blade and neon lights too.
-      this.arenaProj = projectArena(this.arenaPolys, cam, true);
-    } else if (!this.arenaProj || arenaKey !== this.arenaKey) {
-      this.arenaKey = arenaKey;
-      this.arenaProj = projectArena(this.arenaPolys, cam);
-    }
     const fp = this.effectiveMode === 'first';
     for (let i = 0; i < this.n; i++) {
       this.fighters[i].fpMode = fp && i === this.local && !this.fighters[i].fallen;
     }
-    renderWorld(g, cam, this.arenaProj, this.fighters, time / 1000);
+    let gpuDrawn = false;
+    if (this.gpu && !this.gpuFailed) {
+      try {
+        this.gpu.setLights(this.lights);
+        this.gpu.render(cam, this.fighters, time / 1000);
+        gpuDrawn = true;
+      } catch (err) {
+        // Fall back to the software renderer for the rest of this duel.
+        this.gpuFailed = true;
+        try {
+          this.gpu.hide();
+        } catch (e) {
+          // nothing to do
+        }
+        if (this.bg) this.bg.setVisible(true);
+      }
+    }
+    if (!gpuDrawn) {
+      if (this.highGraphics) {
+        // High graphics lights the arena with the blade and neon lights too.
+        this.arenaProj = projectArena(this.arenaPolys, cam, true);
+      } else if (!this.arenaProj || arenaKey !== this.arenaKey) {
+        this.arenaKey = arenaKey;
+        this.arenaProj = projectArena(this.arenaPolys, cam);
+      }
+      renderWorld(g, cam, this.arenaProj, this.fighters, time / 1000);
+    }
     this.drawWounds(g);
     this.drawGroundFx(time);
     this.drawFirstPersonSword(time);
