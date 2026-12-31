@@ -32,7 +32,7 @@ import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=2
 import { recordResult, getCurrentProfile } from '../accounts.js?v=20271231a';
 import { unlockOmega, unlockBlitz } from '../omega.js?v=20271231a';
 import { iconDataURI } from '../icons.js?v=20271231a';
-import { getGpu3D } from '../gpu3d.js?v=20271231f';
+import { getGpu3D } from '../gpu3d.js?v=20271231g';
 import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20271231a';
 import { TutorialCoach, SparringDummy } from '../tutorial.js?v=20271231a';
 import { START_X, lineBlocked } from '../arena.js?v=20271231a';
@@ -2852,8 +2852,6 @@ export class FightScene extends Phaser.Scene {
     if (!g) return;
     g.clear();
     if (this.effectiveMode !== 'first' || !this.cam) return;
-    // With the GPU renderer the blade is a real 3D sword in the scene.
-    if (this.gpu && !this.gpuFailed) return;
     const v = this.fighters[this.local];
     if (!v || v.fallen) return;
     const L = this.layoutInfo;
