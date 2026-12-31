@@ -132,22 +132,49 @@ class PolyBucket {
 
 /// The local player's own blade in first person: a real 3D sword built from
 /// the simulated hilt and tip, so it meets the rival's blade in the world.
-function fpBlade(out, f) {
+function fpBlade(out, f, cam) {
   const b = f.blade;
-  if (!b) return;
+  if (!b || !cam) return;
   const P = f.palette || {};
   const blade = P.blade || { base: [214, 222, 236], light: [255, 255, 255] };
   const glow = P.glow || { base: [120, 230, 255] };
-  const A = localToWorld(f, b.hx, b.hy, b.hz);
-  const B = localToWorld(f, b.tx, b.ty, b.tz);
-  let dx = B.x - A.x;
-  let dy = B.y - A.y;
-  let dz = B.z - A.z;
-  const L = Math.hypot(dx, dy, dz);
-  if (L < 0.05) return;
-  dx /= L;
-  dy /= L;
-  dz /= L;
+  // The simulated blade's aim, turned into the camera's own frame so the
+  // sword always points where the player aims and never leaves the view.
+  let lx = b.tx - b.hx;
+  let ly = b.ty - b.hy;
+  let lz = b.tz - b.hz;
+  const ll = Math.hypot(lx, ly, lz) || 1;
+  lx /= ll;
+  ly /= ll;
+  lz /= ll;
+  const fx = f.fx === undefined ? 1 : f.fx;
+  const fz = f.fz || 0;
+  const wx = fx * lx - fz * lz;
+  const wy = ly;
+  const wz = fz * lx + fx * lz;
+  let cx = wx * cam.right.x + wy * cam.right.y + wz * cam.right.z;
+  let cy = wx * cam.up.x + wy * cam.up.y + wz * cam.up.z;
+  let cz = wx * cam.fwd.x + wy * cam.fwd.y + wz * cam.fwd.z;
+  cz = Math.max(0.5, cz);
+  cx = Math.max(-0.55, Math.min(0.55, cx));
+  const cl = Math.hypot(cx, cy, cz) || 1;
+  cx /= cl;
+  cy /= cl;
+  cz /= cl;
+  let dx = cam.right.x * cx + cam.up.x * cy + cam.fwd.x * cz;
+  let dy = cam.right.y * cx + cam.up.y * cy + cam.fwd.y * cz;
+  let dz = cam.right.z * cx + cam.up.z * cy + cam.fwd.z * cz;
+  const dl = Math.hypot(dx, dy, dz) || 1;
+  dx /= dl;
+  dy /= dl;
+  dz /= dl;
+  // Held in front of the lens, lower right, like a blade in your own hand.
+  const L = 1.65;
+  const A = {
+    x: cam.pos.x + cam.right.x * 0.3 - cam.up.x * 0.42 + cam.fwd.x * 0.66,
+    y: cam.pos.y + cam.right.y * 0.3 - cam.up.y * 0.42 + cam.fwd.y * 0.66,
+    z: cam.pos.z + cam.right.z * 0.3 - cam.up.z * 0.42 + cam.fwd.z * 0.66
+  };
   // Perpendicular frame around the blade axis.
   let sx = -dz;
   let sy = 0;
@@ -833,7 +860,7 @@ export function createGpu3D(parent) {
       if (!f) continue;
       if (f.fpMode) {
         // First person: the local player's own blade, out in the world.
-        fpBlade(polys, f);
+        fpBlade(polys, f, cam);
         continue;
       }
       buildKnightPolygons(polys, f, time);

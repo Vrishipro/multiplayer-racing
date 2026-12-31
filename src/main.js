@@ -3,7 +3,7 @@
 
 import { BootScene } from './scenes/BootScene.js?v=20271231a';
 import { MenuScene } from './scenes/MenuScene.js?v=20271231a';
-import { FightScene } from './scenes/FightScene.js?v=20271231a';
+import { FightScene } from './scenes/FightScene.js?v=20271231b';
 
 // On window so the running game can be inspected from outside the module graph.
 window.game = new Phaser.Game({
