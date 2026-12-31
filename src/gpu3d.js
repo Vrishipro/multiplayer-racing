@@ -914,11 +914,7 @@ export function createGpu3D(parent) {
     for (let i = 0; i < fighters.length; i++) {
       const f = fighters[i];
       if (!f) continue;
-      if (f.fpMode) {
-        // First person: the local player's own blade, held in view.
-        fpBlade(fpPolys, f, cam);
-        continue;
-      }
+      if (f.fpMode) continue;
       buildKnightPolygons(polys, f, time);
     }
     fpBucket.reset();
