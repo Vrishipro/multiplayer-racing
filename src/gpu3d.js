@@ -162,9 +162,13 @@ function fpBlade(out, f, cam) {
     ax = -0.26;
     ay = 0.96;
   } else {
-    ax /= al;
-    ay /= al;
-    if (ay < -0.55) ay = -0.55;
+    // Swing left and right with the aim, but always keep the blade rising
+    // through the view so it can never swing out of sight.
+    ax = Math.max(-0.85, Math.min(0.85, ax / al));
+    ay = Math.max(0.6, ay / al);
+    const an = Math.hypot(ax, ay) || 1;
+    ax /= an;
+    ay /= an;
   }
   let dx = cam.right.x * ax + cam.up.x * ay + cam.fwd.x * 0.18;
   let dy = cam.right.y * ax + cam.up.y * ay + cam.fwd.y * 0.18;
