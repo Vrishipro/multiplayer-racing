@@ -133,16 +133,16 @@ class PolyBucket {
 /// The local player's own blade in first person: a real 3D sword built from
 /// the simulated hilt and tip, so it meets the rival's blade in the world.
 function fpBlade(out, f, cam) {
-  const b = f.blade;
-  if (!b || !cam) return;
+  const p = f.pose;
+  if (!p || !cam) return;
   const P = f.palette || {};
   const blade = P.blade || { base: [214, 222, 236], light: [255, 255, 255] };
   const glow = P.glow || { base: [120, 230, 255] };
   // The simulated blade's aim, turned into the camera's own frame so the
   // sword always points where the player aims and never leaves the view.
-  let lx = b.tx - b.hx;
-  let ly = b.ty - b.hy;
-  let lz = b.tz - b.hz;
+  let lx = p.dx;
+  let ly = p.dy;
+  let lz = p.dz;
   const ll = Math.hypot(lx, ly, lz) || 1;
   lx /= ll;
   ly /= ll;
