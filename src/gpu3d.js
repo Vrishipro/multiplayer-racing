@@ -138,8 +138,8 @@ function fpBlade(out, f, cam) {
   const P = f.palette || {};
   const blade = P.blade || { base: [214, 222, 236], light: [255, 255, 255] };
   const glow = P.glow || { base: [120, 230, 255] };
-  // The simulated blade's aim, turned into the camera's own frame so the
-  // sword always points where the player aims and never leaves the view.
+  // Aim in the camera's own frame: where the cursor points decides which way
+  // the blade swings, like a sword held in your own hand across the view.
   let lx = p.dx;
   let ly = p.dy;
   let lz = p.dz;
@@ -152,28 +152,33 @@ function fpBlade(out, f, cam) {
   const wx = fx * lx - fz * lz;
   const wy = ly;
   const wz = fz * lx + fx * lz;
-  let cx = wx * cam.right.x + wy * cam.right.y + wz * cam.right.z;
-  let cy = wx * cam.up.x + wy * cam.up.y + wz * cam.up.z;
-  let cz = wx * cam.fwd.x + wy * cam.fwd.y + wz * cam.fwd.z;
-  cz = Math.max(0.5, cz);
-  cx = Math.max(-0.55, Math.min(0.55, cx));
-  const cl = Math.hypot(cx, cy, cz) || 1;
-  cx /= cl;
-  cy /= cl;
-  cz /= cl;
-  let dx = cam.right.x * cx + cam.up.x * cy + cam.fwd.x * cz;
-  let dy = cam.right.y * cx + cam.up.y * cy + cam.fwd.y * cz;
-  let dz = cam.right.z * cx + cam.up.z * cy + cam.fwd.z * cz;
+  const cx = wx * cam.right.x + wy * cam.right.y + wz * cam.right.z;
+  const cy = wx * cam.up.x + wy * cam.up.y + wz * cam.up.z;
+  let ax = cx;
+  let ay = cy;
+  const al = Math.hypot(ax, ay);
+  if (al < 0.35) {
+    // Aiming straight at the rival: hold the blade ready, up across the view.
+    ax = -0.34;
+    ay = 0.94;
+  } else {
+    ax /= al;
+    ay /= al;
+    if (ay < -0.55) ay = -0.55;
+  }
+  let dx = cam.right.x * ax + cam.up.x * ay + cam.fwd.x * 0.18;
+  let dy = cam.right.y * ax + cam.up.y * ay + cam.fwd.y * 0.18;
+  let dz = cam.right.z * ax + cam.up.z * ay + cam.fwd.z * 0.18;
   const dl = Math.hypot(dx, dy, dz) || 1;
   dx /= dl;
   dy /= dl;
   dz /= dl;
-  // Held in front of the lens, lower right, like a blade in your own hand.
-  const L = 1.05;
+  // Held lower right, like a blade in your own hand.
+  const L = 1.1;
   const A = {
-    x: cam.pos.x + cam.right.x * 0.2 - cam.up.x * 0.3 + cam.fwd.x * 1.05,
-    y: cam.pos.y + cam.right.y * 0.2 - cam.up.y * 0.3 + cam.fwd.y * 1.05,
-    z: cam.pos.z + cam.right.z * 0.2 - cam.up.z * 0.3 + cam.fwd.z * 1.05
+    x: cam.pos.x + cam.right.x * 0.34 - cam.up.x * 0.44 + cam.fwd.x * 0.95,
+    y: cam.pos.y + cam.right.y * 0.34 - cam.up.y * 0.44 + cam.fwd.y * 0.95,
+    z: cam.pos.z + cam.right.z * 0.34 - cam.up.z * 0.44 + cam.fwd.z * 0.95
   };
   // Perpendicular frame around the blade axis.
   let sx = -dz;
@@ -539,16 +544,14 @@ export function createGpu3D(parent) {
 
   // First-person sword bucket: drawn on top of the whole scene, like a weapon
   // view model in a shooter, so the player's own blade is always visible.
-  const fpMat = new THREE.MeshStandardMaterial({
+  const fpMat = new THREE.MeshBasicMaterial({
     vertexColors: true,
-    roughness: 0.35,
-    metalness: 0.3,
     side: THREE.DoubleSide,
     depthTest: false,
     depthWrite: false,
-    transparent: true,
-    envMapIntensity: 0.8
+    transparent: true
   });
+  fpMat.color.setScalar(1.3);
   const fpBucket = new PolyBucket(fpMat, 600);
   fpBucket.mesh.renderOrder = 30;
   scene.add(fpBucket.mesh);
