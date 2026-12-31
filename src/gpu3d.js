@@ -169,11 +169,11 @@ function fpBlade(out, f, cam) {
   dy /= dl;
   dz /= dl;
   // Held in front of the lens, lower right, like a blade in your own hand.
-  const L = 1.65;
+  const L = 1.05;
   const A = {
-    x: cam.pos.x + cam.right.x * 0.3 - cam.up.x * 0.42 + cam.fwd.x * 0.66,
-    y: cam.pos.y + cam.right.y * 0.3 - cam.up.y * 0.42 + cam.fwd.y * 0.66,
-    z: cam.pos.z + cam.right.z * 0.3 - cam.up.z * 0.42 + cam.fwd.z * 0.66
+    x: cam.pos.x + cam.right.x * 0.2 - cam.up.x * 0.3 + cam.fwd.x * 1.05,
+    y: cam.pos.y + cam.right.y * 0.2 - cam.up.y * 0.3 + cam.fwd.y * 1.05,
+    z: cam.pos.z + cam.right.z * 0.2 - cam.up.z * 0.3 + cam.fwd.z * 1.05
   };
   // Perpendicular frame around the blade axis.
   let sx = -dz;
@@ -222,28 +222,52 @@ function fpBlade(out, f, cam) {
       alpha: 1
     });
   };
-  // Tapered diamond-section blade: wide at the guard, needle at the tip.
-  const w0 = 0.05;
-  const w1 = 0.014;
-  const t0 = 0.014;
-  const t1 = 0.006;
-  const s0 = at(0, w0, 0, 0);
-  const s1 = at(0, -w0, 0, 0);
-  const s2 = at(0, -w1, 0, 1);
-  const s3 = at(0, w1, 0, 1);
-  const u0 = at(0, 0, t0, 0);
-  const u1 = at(0, 0, -t0, 0);
-  const u2 = at(0, 0, -t1, 1);
-  const u3 = at(0, 0, t1, 1);
+  // Grip, pommel, crossguard, broad blade and glowing fuller: a real sword.
+  const gCol = f.furyBlade ? [255, 209, 102] : glow.base;
+  const steel = [54, 60, 82];
+  const trim = P.trim && P.trim.light ? P.trim.light : [255, 205, 110];
+  face(at(0, 0.03, 0.03, -0.11), at(0, -0.03, 0.03, -0.11), at(0, -0.03, 0.03, 0.02), at(0, 0.03, 0.03, 0.02), steel);
+  face(at(0, 0.03, -0.03, -0.11), at(0, -0.03, -0.03, -0.11), at(0, -0.03, -0.03, 0.02), at(0, 0.03, -0.03, 0.02), steel);
+  face(at(0, 0.03, 0.03, -0.11), at(0, 0.03, -0.03, -0.11), at(0, 0.03, -0.03, 0.02), at(0, 0.03, 0.03, 0.02), steel);
+  face(at(0, -0.03, 0.03, -0.11), at(0, -0.03, -0.03, -0.11), at(0, -0.03, -0.03, 0.02), at(0, -0.03, 0.03, 0.02), steel);
+  // Pommel knob.
+  face(at(0, 0.055, 0.055, -0.16), at(0, -0.055, 0.055, -0.16), at(0, -0.055, 0.055, -0.11), at(0, 0.055, 0.055, -0.11), trim);
+  face(at(0, 0.055, -0.055, -0.16), at(0, -0.055, -0.055, -0.16), at(0, -0.055, -0.055, -0.11), at(0, 0.055, -0.055, -0.11), trim);
+  face(at(0, 0.055, 0.055, -0.16), at(0, 0.055, -0.055, -0.16), at(0, 0.055, -0.055, -0.11), at(0, 0.055, 0.055, -0.11), trim);
+  face(at(0, -0.055, 0.055, -0.16), at(0, -0.055, -0.055, -0.16), at(0, -0.055, -0.055, -0.11), at(0, -0.055, 0.055, -0.11), trim);
+  // Crossguard: a bright bar across the blade, with a glowing inlay.
+  const gc = [255, 190, 80];
+  face(at(0, 0.19, 0.035, 0.025), at(0, -0.19, 0.035, 0.025), at(0, -0.19, 0.035, 0.07), at(0, 0.19, 0.035, 0.07), gc);
+  face(at(0, 0.19, -0.035, 0.025), at(0, -0.19, -0.035, 0.025), at(0, -0.19, -0.035, 0.07), at(0, 0.19, -0.035, 0.07), gc);
+  face(at(0, 0.19, 0.042, 0.047), at(0, -0.19, 0.042, 0.047), at(0, -0.19, 0.042, 0.062), at(0, 0.19, 0.042, 0.062), gCol, true);
+  face(at(0, 0.19, -0.042, 0.047), at(0, -0.19, -0.042, 0.047), at(0, -0.19, -0.042, 0.062), at(0, 0.19, -0.042, 0.062), gCol, true);
+  // Blade: broad, bright, tapering to a point.
+  const w0 = 0.09;
+  const w1 = 0.032;
+  const t0 = 0.02;
+  const t1 = 0.008;
+  const s0 = at(0, w0, 0, 0.06);
+  const s1 = at(0, -w0, 0, 0.06);
+  const s2 = at(0, -w1, 0, 0.94);
+  const s3 = at(0, w1, 0, 0.94);
+  const u0 = at(0, 0, t0, 0.06);
+  const u1 = at(0, 0, -t0, 0.06);
+  const u2 = at(0, 0, -t1, 0.94);
+  const u3 = at(0, 0, t1, 0.94);
+  const tipP = at(0, 0, 0, 1.0);
   face(u0, s0, s3, u3, blade.light);
   face(s0, u1, u2, s3, blade.base);
   face(u1, s1, s2, u2, blade.base);
   face(s1, u0, u3, s2, blade.light);
-  // Glowing fuller down the middle of the blade, in the fighter's glow colour.
-  const gCol = f.furyBlade ? [255, 209, 102] : glow.base;
-  const gw = 0.016;
-  face(at(0, gw, t0 + 0.004, 0.06), at(0, -gw, t0 + 0.004, 0.06), at(0, -gw * 0.7, t1 + 0.004, 0.82), at(0, gw * 0.7, t1 + 0.004, 0.82), gCol, true);
-  face(at(0, gw, -t0 - 0.004, 0.06), at(0, -gw, -t0 - 0.004, 0.06), at(0, -gw * 0.7, -t1 - 0.004, 0.82), at(0, gw * 0.7, -t1 - 0.004, 0.82), gCol, true);
+  face(s3, u3, tipP, tipP, blade.light);
+  face(u3, s2, tipP, tipP, blade.base);
+  face(s2, u2, tipP, tipP, blade.base);
+  face(u2, s3, tipP, tipP, blade.base);
+  // Glowing fuller down both faces and a hot cutting edge.
+  face(at(0, 0.03, t0 + 0.004, 0.1), at(0, -0.03, t0 + 0.004, 0.1), at(0, -0.014, t1 + 0.004, 0.9), at(0, 0.014, t1 + 0.004, 0.9), gCol, true);
+  face(at(0, 0.03, -t0 - 0.004, 0.1), at(0, -0.03, -t0 - 0.004, 0.1), at(0, -0.014, -t1 - 0.004, 0.9), at(0, 0.014, -t1 - 0.004, 0.9), gCol, true);
+  face(at(0, w0 + 0.014, 0.014, 0.07), at(0, w0 + 0.014, -0.014, 0.07), at(0, w1 + 0.014, -0.014, 0.93), at(0, w1 + 0.014, 0.014, 0.93), gCol, true);
+  face(at(0, -w0 - 0.014, 0.014, 0.07), at(0, -w0 - 0.014, -0.014, 0.07), at(0, -w1 - 0.014, -0.014, 0.93), at(0, -w1 - 0.014, 0.014, 0.93), gCol, true);
 }
 
 function bucketOf(b, alpha, poly) {
@@ -512,6 +536,23 @@ export function createGpu3D(parent) {
     glass: new PolyBucket(glassMat, 3000, { alpha: true })
   };
   for (const key in dyn) scene.add(dyn[key].mesh);
+
+  // First-person sword bucket: drawn on top of the whole scene, like a weapon
+  // view model in a shooter, so the player's own blade is always visible.
+  const fpMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.35,
+    metalness: 0.3,
+    side: THREE.DoubleSide,
+    depthTest: false,
+    depthWrite: false,
+    transparent: true,
+    envMapIntensity: 0.8
+  });
+  const fpBucket = new PolyBucket(fpMat, 600);
+  fpBucket.mesh.renderOrder = 30;
+  scene.add(fpBucket.mesh);
+  const fpB = { matte: fpBucket, metal: fpBucket, glow: fpBucket, glass: fpBucket };
 
   let arenaBuckets = null;
 
@@ -855,16 +896,20 @@ export function createGpu3D(parent) {
     if (!visible || !rtScene) return;
     // Fighters: world-space polygons straight from the shared knight builder.
     const polys = [];
+    const fpPolys = [];
     for (let i = 0; i < fighters.length; i++) {
       const f = fighters[i];
       if (!f) continue;
       if (f.fpMode) {
         // First person: the local player's own blade, out in the world.
-        fpBlade(polys, f, cam);
+        fpBlade(fpPolys, f, cam);
         continue;
       }
       buildKnightPolygons(polys, f, time);
     }
+    fpBucket.reset();
+    emitPolys(fpPolys, fpB);
+    fpBucket.commit();
     for (const k in dyn) dyn[k].reset();
     emitPolys(polys, dyn);
     for (const k in dyn) dyn[k].commit();
