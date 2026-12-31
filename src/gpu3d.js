@@ -159,8 +159,8 @@ function fpBlade(out, f, cam) {
   const al = Math.hypot(ax, ay);
   if (al < 0.35) {
     // Aiming straight at the rival: hold the blade ready, up across the view.
-    ax = -0.34;
-    ay = 0.94;
+    ax = -0.26;
+    ay = 0.96;
   } else {
     ax /= al;
     ay /= al;
@@ -174,11 +174,11 @@ function fpBlade(out, f, cam) {
   dy /= dl;
   dz /= dl;
   // Held lower right, like a blade in your own hand.
-  const L = 1.1;
+  const L = 1.45;
   const A = {
-    x: cam.pos.x + cam.right.x * 0.34 - cam.up.x * 0.44 + cam.fwd.x * 0.95,
-    y: cam.pos.y + cam.right.y * 0.34 - cam.up.y * 0.44 + cam.fwd.y * 0.95,
-    z: cam.pos.z + cam.right.z * 0.34 - cam.up.z * 0.44 + cam.fwd.z * 0.95
+    x: cam.pos.x + cam.right.x * 0.36 - cam.up.x * 0.5 + cam.fwd.x * 1.0,
+    y: cam.pos.y + cam.right.y * 0.36 - cam.up.y * 0.5 + cam.fwd.y * 1.0,
+    z: cam.pos.z + cam.right.z * 0.36 - cam.up.z * 0.5 + cam.fwd.z * 1.0
   };
   // Perpendicular frame around the blade axis.
   let sx = -dz;
@@ -227,52 +227,59 @@ function fpBlade(out, f, cam) {
       alpha: 1
     });
   };
-  // Grip, pommel, crossguard, broad blade and glowing fuller: a real sword.
+  // A slender blade in the player's own colours: grip, pommel, guard, steel.
   const gCol = f.furyBlade ? [255, 209, 102] : glow.base;
-  const steel = [54, 60, 82];
+  const steel = [44, 48, 66];
   const trim = P.trim && P.trim.light ? P.trim.light : [255, 205, 110];
-  face(at(0, 0.03, 0.03, -0.11), at(0, -0.03, 0.03, -0.11), at(0, -0.03, 0.03, 0.02), at(0, 0.03, 0.03, 0.02), steel);
-  face(at(0, 0.03, -0.03, -0.11), at(0, -0.03, -0.03, -0.11), at(0, -0.03, -0.03, 0.02), at(0, 0.03, -0.03, 0.02), steel);
-  face(at(0, 0.03, 0.03, -0.11), at(0, 0.03, -0.03, -0.11), at(0, 0.03, -0.03, 0.02), at(0, 0.03, 0.03, 0.02), steel);
-  face(at(0, -0.03, 0.03, -0.11), at(0, -0.03, -0.03, -0.11), at(0, -0.03, -0.03, 0.02), at(0, -0.03, 0.03, 0.02), steel);
-  // Pommel knob.
-  face(at(0, 0.055, 0.055, -0.16), at(0, -0.055, 0.055, -0.16), at(0, -0.055, 0.055, -0.11), at(0, 0.055, 0.055, -0.11), trim);
-  face(at(0, 0.055, -0.055, -0.16), at(0, -0.055, -0.055, -0.16), at(0, -0.055, -0.055, -0.11), at(0, 0.055, -0.055, -0.11), trim);
-  face(at(0, 0.055, 0.055, -0.16), at(0, 0.055, -0.055, -0.16), at(0, 0.055, -0.055, -0.11), at(0, 0.055, 0.055, -0.11), trim);
-  face(at(0, -0.055, 0.055, -0.16), at(0, -0.055, -0.055, -0.16), at(0, -0.055, -0.055, -0.11), at(0, -0.055, 0.055, -0.11), trim);
-  // Crossguard: a bright bar across the blade, with a glowing inlay.
+  const white = [248, 250, 255];
+  const bright = [
+    Math.min(255, Math.round((blade.light[0] + 255) / 2)),
+    Math.min(255, Math.round((blade.light[1] + 255) / 2)),
+    Math.min(255, Math.round((blade.light[2] + 255) / 2))
+  ];
+  // Grip.
+  face(at(0, 0.022, 0.022, -0.14), at(0, -0.022, 0.022, -0.14), at(0, -0.022, 0.022, 0.03), at(0, 0.022, 0.022, 0.03), steel);
+  face(at(0, 0.022, -0.022, -0.14), at(0, -0.022, -0.022, -0.14), at(0, -0.022, -0.022, 0.03), at(0, 0.022, -0.022, 0.03), steel);
+  face(at(0, 0.022, 0.022, -0.14), at(0, 0.022, -0.022, -0.14), at(0, 0.022, -0.022, 0.03), at(0, 0.022, 0.022, 0.03), steel);
+  face(at(0, -0.022, 0.022, -0.14), at(0, -0.022, -0.022, -0.14), at(0, -0.022, -0.022, 0.03), at(0, -0.022, 0.022, 0.03), steel);
+  // Pommel.
+  face(at(0, 0.045, 0.045, -0.2), at(0, -0.045, 0.045, -0.2), at(0, -0.045, 0.045, -0.14), at(0, 0.045, 0.045, -0.14), trim);
+  face(at(0, 0.045, -0.045, -0.2), at(0, -0.045, -0.045, -0.2), at(0, -0.045, -0.045, -0.14), at(0, 0.045, -0.045, -0.14), trim);
+  face(at(0, 0.045, 0.045, -0.2), at(0, 0.045, -0.045, -0.2), at(0, 0.045, -0.045, -0.14), at(0, 0.045, 0.045, -0.14), trim);
+  face(at(0, -0.045, 0.045, -0.2), at(0, -0.045, -0.045, -0.2), at(0, -0.045, -0.045, -0.14), at(0, -0.045, 0.045, -0.14), trim);
+  // Crossguard: a short bright bar with a glowing inlay.
   const gc = [255, 190, 80];
-  face(at(0, 0.19, 0.035, 0.025), at(0, -0.19, 0.035, 0.025), at(0, -0.19, 0.035, 0.07), at(0, 0.19, 0.035, 0.07), gc);
-  face(at(0, 0.19, -0.035, 0.025), at(0, -0.19, -0.035, 0.025), at(0, -0.19, -0.035, 0.07), at(0, 0.19, -0.035, 0.07), gc);
-  face(at(0, 0.19, 0.042, 0.047), at(0, -0.19, 0.042, 0.047), at(0, -0.19, 0.042, 0.062), at(0, 0.19, 0.042, 0.062), gCol, true);
-  face(at(0, 0.19, -0.042, 0.047), at(0, -0.19, -0.042, 0.047), at(0, -0.19, -0.042, 0.062), at(0, 0.19, -0.042, 0.062), gCol, true);
-  // Blade: broad, bright, tapering to a point.
-  const w0 = 0.09;
-  const w1 = 0.032;
-  const t0 = 0.02;
-  const t1 = 0.008;
-  const s0 = at(0, w0, 0, 0.06);
-  const s1 = at(0, -w0, 0, 0.06);
-  const s2 = at(0, -w1, 0, 0.94);
-  const s3 = at(0, w1, 0, 0.94);
-  const u0 = at(0, 0, t0, 0.06);
-  const u1 = at(0, 0, -t0, 0.06);
-  const u2 = at(0, 0, -t1, 0.94);
-  const u3 = at(0, 0, t1, 0.94);
-  const tipP = at(0, 0, 0, 1.0);
-  face(u0, s0, s3, u3, blade.light);
+  face(at(0, 0.13, 0.024, 0.03), at(0, -0.13, 0.024, 0.03), at(0, -0.13, 0.024, 0.065), at(0, 0.13, 0.024, 0.065), gc);
+  face(at(0, 0.13, -0.024, 0.03), at(0, -0.13, -0.024, 0.03), at(0, -0.13, -0.024, 0.065), at(0, 0.13, -0.024, 0.065), gc);
+  face(at(0, 0.13, 0.03, 0.045), at(0, -0.13, 0.03, 0.045), at(0, -0.13, 0.03, 0.058), at(0, 0.13, 0.03, 0.058), gCol, true);
+  face(at(0, 0.13, -0.03, 0.045), at(0, -0.13, -0.03, 0.045), at(0, -0.13, -0.03, 0.058), at(0, 0.13, -0.03, 0.058), gCol, true);
+  // Slender two-tone blade: bright upper facet, darker lower facet, needle tip.
+  const w0 = 0.052;
+  const w1 = 0.03;
+  const t0 = 0.013;
+  const t1 = 0.007;
+  const s0 = at(0, w0, 0, 0.065);
+  const s1 = at(0, -w0, 0, 0.065);
+  const s2 = at(0, -w1, 0, 0.9);
+  const s3 = at(0, w1, 0, 0.9);
+  const u0 = at(0, 0.004, t0, 0.065);
+  const u1 = at(0, -0.004, -t0, 0.065);
+  const u2 = at(0, -0.002, -t1, 0.9);
+  const u3 = at(0, 0.002, t1, 0.9);
+  const tipP = at(0, 0, 0, 0.995);
+  face(u0, s0, s3, u3, bright);
   face(s0, u1, u2, s3, blade.base);
   face(u1, s1, s2, u2, blade.base);
-  face(s1, u0, u3, s2, blade.light);
-  face(s3, u3, tipP, tipP, blade.light);
+  face(s1, u0, u3, s2, bright);
+  face(s3, u3, tipP, tipP, white);
   face(u3, s2, tipP, tipP, blade.base);
   face(s2, u2, tipP, tipP, blade.base);
   face(u2, s3, tipP, tipP, blade.base);
-  // Glowing fuller down both faces and a hot cutting edge.
-  face(at(0, 0.03, t0 + 0.004, 0.1), at(0, -0.03, t0 + 0.004, 0.1), at(0, -0.014, t1 + 0.004, 0.9), at(0, 0.014, t1 + 0.004, 0.9), gCol, true);
-  face(at(0, 0.03, -t0 - 0.004, 0.1), at(0, -0.03, -t0 - 0.004, 0.1), at(0, -0.014, -t1 - 0.004, 0.9), at(0, 0.014, -t1 - 0.004, 0.9), gCol, true);
-  face(at(0, w0 + 0.014, 0.014, 0.07), at(0, w0 + 0.014, -0.014, 0.07), at(0, w1 + 0.014, -0.014, 0.93), at(0, w1 + 0.014, 0.014, 0.93), gCol, true);
-  face(at(0, -w0 - 0.014, 0.014, 0.07), at(0, -w0 - 0.014, -0.014, 0.07), at(0, -w1 - 0.014, -0.014, 0.93), at(0, -w1 - 0.014, 0.014, 0.93), gCol, true);
+  // Glowing fuller and a hot cutting edge in the fighter's glow colour.
+  face(at(0, 0.018, t0 + 0.003, 0.09), at(0, -0.018, t0 + 0.003, 0.09), at(0, -0.01, t1 + 0.003, 0.86), at(0, 0.01, t1 + 0.003, 0.86), gCol, true);
+  face(at(0, 0.018, -t0 - 0.003, 0.09), at(0, -0.018, -t0 - 0.003, 0.09), at(0, -0.01, -t1 - 0.003, 0.86), at(0, 0.01, -t1 - 0.003, 0.86), gCol, true);
+  face(at(0, w0 + 0.008, 0.008, 0.075), at(0, w0 + 0.008, -0.008, 0.075), at(0, w1 + 0.008, -0.008, 0.89), at(0, w1 + 0.008, 0.008, 0.89), gCol, true);
+  face(at(0, -w0 - 0.008, 0.008, 0.075), at(0, -w0 - 0.008, -0.008, 0.075), at(0, -w1 - 0.008, -0.008, 0.89), at(0, -w1 - 0.008, 0.008, 0.89), gCol, true);
 }
 
 function bucketOf(b, alpha, poly) {
