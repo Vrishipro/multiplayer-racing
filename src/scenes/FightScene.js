@@ -3,11 +3,11 @@
 // rival's body and ringing off the rival's blade when the two swords meet, in
 // a close over-the-shoulder duel camera with an optional first-person view.
 
-import { session, localIndex } from '../session.js?v=20271230d';
-import { bus } from '../bus.js?v=20271230d';
-import { send, broadcast } from '../net.js?v=20271230d';
-import { haptic } from '../haptics.js?v=20271230d';
-import { sfx, unlockAudio } from '../sfx.js?v=20271230d';
+import { session, localIndex } from '../session.js?v=20271231a';
+import { bus } from '../bus.js?v=20271231a';
+import { send, broadcast } from '../net.js?v=20271231a';
+import { haptic } from '../haptics.js?v=20271231a';
+import { sfx, unlockAudio } from '../sfx.js?v=20271231a';
 import {
   DuelSim,
   DuelAI,
@@ -27,15 +27,15 @@ import {
   FURY_DAMAGE,
   PARRY_CD,
   mirrorQ
-} from '../duel.js?v=20271230d';
-import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20271230d';
-import { recordResult, getCurrentProfile } from '../accounts.js?v=20271230d';
-import { unlockOmega, unlockBlitz } from '../omega.js?v=20271230d';
-import { iconDataURI } from '../icons.js?v=20271230d';
-import { getGpu3D } from '../gpu3d.js?v=20271230d';
-import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20271230d';
-import { TutorialCoach, SparringDummy } from '../tutorial.js?v=20271230d';
-import { START_X, lineBlocked } from '../arena.js?v=20271230d';
+} from '../duel.js?v=20271231a';
+import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20271231a';
+import { recordResult, getCurrentProfile } from '../accounts.js?v=20271231a';
+import { unlockOmega, unlockBlitz } from '../omega.js?v=20271231a';
+import { iconDataURI } from '../icons.js?v=20271231a';
+import { getGpu3D } from '../gpu3d.js?v=20271231a';
+import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20271231a';
+import { TutorialCoach, SparringDummy } from '../tutorial.js?v=20271231a';
+import { START_X, lineBlocked } from '../arena.js?v=20271231a';
 import {
   FLOOR_Y,
   STANCE_POSES,
@@ -46,7 +46,7 @@ import {
   projectPoint,
   renderWorld,
   paletteFor
-} from '../engine3d.js?v=20271230d';
+} from '../engine3d.js?v=20271231a';
 
 const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 const FONT = "'Trebuchet MS', 'Avenir Next', system-ui, sans-serif";
@@ -2852,6 +2852,8 @@ export class FightScene extends Phaser.Scene {
     if (!g) return;
     g.clear();
     if (this.effectiveMode !== 'first' || !this.cam) return;
+    // With the GPU renderer the blade is a real 3D sword in the scene.
+    if (this.gpu && !this.gpuFailed) return;
     const v = this.fighters[this.local];
     if (!v || v.fallen) return;
     const L = this.layoutInfo;

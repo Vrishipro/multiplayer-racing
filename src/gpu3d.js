@@ -11,8 +11,8 @@
 // Zero build: Three.js is vendored beside Phaser and imported as a module.
 
 import * as THREE from '../vendor/three.module.min.js';
-import { buildKnightPolygons } from './engine3d.js?v=20271230d';
-import { ARENA_RADIUS } from './arena.js?v=20271230d';
+import { buildKnightPolygons, localToWorld } from './engine3d.js?v=20271231a';
+import { ARENA_RADIUS } from './arena.js?v=20271231a';
 
 const FLOOR_Y = 0.34;
 const MAX_LIGHTS = 6;
@@ -128,6 +128,95 @@ class PolyBucket {
   dispose() {
     this.geo.dispose();
   }
+}
+
+/// The local player's own blade in first person: a real 3D sword built from
+/// the simulated hilt and tip, so it meets the rival's blade in the world.
+function fpBlade(out, f) {
+  const b = f.blade;
+  if (!b) return;
+  const P = f.palette || {};
+  const blade = P.blade || { base: [214, 222, 236], light: [255, 255, 255] };
+  const glow = P.glow || { base: [120, 230, 255] };
+  const A = localToWorld(f, b.hx, b.hy, b.hz);
+  const B = localToWorld(f, b.tx, b.ty, b.tz);
+  let dx = B.x - A.x;
+  let dy = B.y - A.y;
+  let dz = B.z - A.z;
+  const L = Math.hypot(dx, dy, dz);
+  if (L < 0.05) return;
+  dx /= L;
+  dy /= L;
+  dz /= L;
+  // Perpendicular frame around the blade axis.
+  let sx = -dz;
+  let sy = 0;
+  let sz = dx;
+  let sl = Math.hypot(sx, sy, sz);
+  if (sl < 0.01) {
+    sx = 1;
+    sy = 0;
+    sz = 0;
+    sl = 1;
+  }
+  sx /= sl;
+  sz /= sl;
+  const ux = dy * sz - dz * sy;
+  const uy = dz * sx - dx * sz;
+  const uz = dx * sy - dy * sx;
+  const at = (base, s, u, along) => ({
+    x: A.x + dx * L * along + sx * s + ux * u,
+    y: A.y + dy * L * along + sy * s + uy * u,
+    z: A.z + dz * L * along + sz * s + uz * u
+  });
+  const face = (p0, p1, p2, p3, rgb, emissive) => {
+    const ax = p1.x - p0.x;
+    const ay = p1.y - p0.y;
+    const az = p1.z - p0.z;
+    const bx = p2.x - p0.x;
+    const by = p2.y - p0.y;
+    const bz = p2.z - p0.z;
+    let nx = ay * bz - az * by;
+    let ny = az * bx - ax * bz;
+    let nz = ax * by - ay * bx;
+    const nl = Math.hypot(nx, ny, nz) || 1;
+    nx /= nl;
+    ny /= nl;
+    nz /= nl;
+    out.push({
+      v: [p0, p1, p2, p3],
+      nx,
+      ny,
+      nz,
+      rgb,
+      emissive: !!emissive,
+      spec: 0.8,
+      doubleSided: false,
+      alpha: 1
+    });
+  };
+  // Tapered diamond-section blade: wide at the guard, needle at the tip.
+  const w0 = 0.05;
+  const w1 = 0.014;
+  const t0 = 0.014;
+  const t1 = 0.006;
+  const s0 = at(0, w0, 0, 0);
+  const s1 = at(0, -w0, 0, 0);
+  const s2 = at(0, -w1, 0, 1);
+  const s3 = at(0, w1, 0, 1);
+  const u0 = at(0, 0, t0, 0);
+  const u1 = at(0, 0, -t0, 0);
+  const u2 = at(0, 0, -t1, 1);
+  const u3 = at(0, 0, t1, 1);
+  face(u0, s0, s3, u3, blade.light);
+  face(s0, u1, u2, s3, blade.base);
+  face(u1, s1, s2, u2, blade.base);
+  face(s1, u0, u3, s2, blade.light);
+  // Glowing fuller down the middle of the blade, in the fighter's glow colour.
+  const gCol = f.furyBlade ? [255, 209, 102] : glow.base;
+  const gw = 0.016;
+  face(at(0, gw, t0 + 0.004, 0.06), at(0, -gw, t0 + 0.004, 0.06), at(0, -gw * 0.7, t1 + 0.004, 0.82), at(0, gw * 0.7, t1 + 0.004, 0.82), gCol, true);
+  face(at(0, gw, -t0 - 0.004, 0.06), at(0, -gw, -t0 - 0.004, 0.06), at(0, -gw * 0.7, -t1 - 0.004, 0.82), at(0, gw * 0.7, -t1 - 0.004, 0.82), gCol, true);
 }
 
 function bucketOf(b, alpha, poly) {
@@ -741,7 +830,12 @@ export function createGpu3D(parent) {
     const polys = [];
     for (let i = 0; i < fighters.length; i++) {
       const f = fighters[i];
-      if (!f || f.fpMode) continue;
+      if (!f) continue;
+      if (f.fpMode) {
+        // First person: the local player's own blade, out in the world.
+        fpBlade(polys, f);
+        continue;
+      }
       buildKnightPolygons(polys, f, time);
     }
     for (const k in dyn) dyn[k].reset();

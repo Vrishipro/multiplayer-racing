@@ -1,8 +1,8 @@
 // Boot: bake the painted arena sky, the effect textures and the Lucide
 // control icons, then open the main menu.
 
-import { ensureCoreTextures } from '../art.js?v=20271230d';
-import { registerIcons } from '../icons.js?v=20271230d';
+import { ensureCoreTextures } from '../art.js?v=20271231a';
+import { registerIcons } from '../icons.js?v=20271231a';
 
 const ICONS = [
   'pause',
