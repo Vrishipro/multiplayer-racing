@@ -3,7 +3,7 @@
 // rival's body and ringing off the rival's blade when the two swords meet, in
 // a close over-the-shoulder duel camera with an optional first-person view.
 
-import { session, localIndex } from '../session.js?v=20271231a';
+import { session, localIndex } from '../session.js?v=20271231l';
 import { bus } from '../bus.js?v=20271231a';
 import { send, broadcast } from '../net.js?v=20271231a';
 import { haptic } from '../haptics.js?v=20271231a';

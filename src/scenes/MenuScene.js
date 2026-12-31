@@ -2,7 +2,7 @@
 // runs in FightScene. Menus are real DOM panels over the Phaser-drawn moonlit
 // colosseum, so text entry and scrolling behave natively on every device.
 
-import { session } from '../session.js?v=20271231a';
+import { session } from '../session.js?v=20271231l';
 import { bus } from '../bus.js?v=20271231a';
 import {
   prepareOnline,
@@ -278,11 +278,10 @@ export class MenuScene extends Phaser.Scene {
     session.swordMode = this.swordPref;
     try {
       const saved = localStorage.getItem('bladequad.graphics');
-      // Ultra is the default; only an explicit pick of Standard or High
-      // switches the duel renderer down.
-      this.graphicsPref = saved === 'standard' || saved === 'high' ? saved : 'ultra';
+      // Standard is the default; High and Ultra are opt-in in the settings.
+      this.graphicsPref = saved === 'high' || saved === 'ultra' ? saved : 'standard';
     } catch (error) {
-      this.graphicsPref = 'ultra';
+      this.graphicsPref = 'standard';
     }
     session.graphics = this.graphicsPref;
 
