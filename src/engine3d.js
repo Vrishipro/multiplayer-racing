@@ -1346,6 +1346,16 @@ export function buildKnightLocal(f, time) {
   lb(out, 0.245, 2.19, 0, 0.255, 2.22, 0, 0.02, 0.09, glow.base, { emissive: true, alpha: 0.85, bias: -0.05 });
   lb(out, 0.222, 2.012, -0.185, 0.222, 2.012, 0.185, 0.02, 0.034, glow.base, { emissive: true, alpha: 0.55, bias: -0.055 });
 
+  // Stage 3 detail pass: armour break-up, straps, vents and guards.
+  lb(out, 0.27, 1.48, -0.16, 0.275, 1.58, 0.05, 0.022, 0.028, trim.base);
+  lb(out, 0.27, 1.42, 0.16, 0.275, 1.52, -0.05, 0.022, 0.028, trim.base);
+  for (const s of [-1, 1]) {
+    // Glowing rib vents under the chest plate.
+    lb(out, 0.262, 1.26, s * 0.1, 0.266, 1.34, s * 0.13, 0.016, 0.03, glow.light, { emissive: true, alpha: 0.85, bias: -0.05 });
+    // Knee guard light.
+    lb(out, 0.27, 0.55, s * 0.19, 0.31, 0.44, s * 0.195, 0.034, 0.04, glow.base, { emissive: true, alpha: 0.8, bias: -0.04 });
+  }
+
   if (f.fallen) {
     // Dropped blade lying beside the fallen knight.
     const h = vec(-0.52, 0.075, 0.42);
@@ -1485,6 +1495,25 @@ export function buildKnightLocal(f, time) {
     }
     // Helmet brow trim above the visor and a pale cheek guard each side.
     lb(out, 0.245, 2.125, -0.12, 0.245, 2.125, 0.12, 0.02, 0.022, trim.light, { bias: -0.045 });
+    // Slit visor lights, a glowing chest core and shoulder seam lights.
+    for (const s of [-1, 1]) {
+      lb(out, 0.3, 2.0, s * 0.03, 0.3, 2.0, s * 0.1, 0.022, 0.02, glow.light, {
+        emissive: true,
+        alpha: 0.9,
+        bias: -0.05
+      });
+      lb(out, 0.06, 1.7, s * 0.16, 0.24, 1.7, s * 0.12, 0.02, 0.018, glow.base, {
+        emissive: true,
+        alpha: 0.7,
+        bias: -0.05
+      });
+      lb(out, 0.28, 1.06, s * 0.1, 0.28, 1.3, s * 0.06, 0.018, 0.016, trim.light, { bias: -0.05 });
+    }
+    lb(out, 0.3, 1.26, 0, 0.3, 1.44, 0, 0.036, 0.03, glow.base, {
+      emissive: true,
+      alpha: 0.8,
+      bias: -0.055
+    });
     for (const s of [-1, 1]) {
       lb(out, 0.15, 1.9, s * 0.19, 0.2, 1.87, s * 0.175, 0.038, 0.032, armor.light, { bias: -0.035 });
       lb(out, 0.3, 0.6, s * 0.19, 0.31, 0.55, s * 0.19, 0.026, 0.024, glow.base, {
