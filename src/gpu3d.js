@@ -11,7 +11,7 @@
 // Zero build: Three.js is vendored beside Phaser and imported as a module.
 
 import * as THREE from '../vendor/three.module.min.js';
-import { buildKnightPolygons, localToWorld } from './engine3d.js?v=20271231a';
+import { buildKnightPolygons, localToWorld } from './engine3d.js?v=20271231r';
 import { ARENA_RADIUS } from './arena.js?v=20271231a';
 
 const FLOOR_Y = 0.34;
@@ -308,9 +308,16 @@ function emitPolys(polys, b) {
     // Contact ambient occlusion from the shared polygon builder: parts close
     // to the deck sit in shadow, emissive strips stay bright.
     const ao = p.emissive ? 1 : p.ao === undefined ? 1 : p.ao;
-    const lr = linByte(rgb[0]) * ao;
-    const lg = linByte(rgb[1]) * ao;
-    const lb = linByte(rgb[2]) * ao;
+    let lr = linByte(rgb[0]) * ao;
+    let lg = linByte(rgb[1]) * ao;
+    let lb = linByte(rgb[2]) * ao;
+    // A fresh hit flashes the struck body white, as the shared builder marks.
+    const fl = p.flash > 0 ? Math.min(1, p.flash) * 0.9 : 0;
+    if (fl > 0) {
+      lr += (1 - lr) * fl;
+      lg += (1 - lg) * fl;
+      lb += (1 - lb) * fl;
+    }
     const nx = p.nx || 0;
     const ny = p.ny || 1;
     const nz = p.nz || 0;
@@ -918,6 +925,8 @@ export function createGpu3D(parent) {
       const f = fighters[i];
       if (!f) continue;
       if (f.fpMode) continue;
+      // High and Ultra fighters carry the extra armour detail; Standard does not.
+      f.ultra = quality >= 1;
       buildKnightPolygons(polys, f, time);
     }
     if (fpExtra && fpExtra.length) {
