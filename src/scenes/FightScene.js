@@ -4850,6 +4850,13 @@ export class FightScene extends Phaser.Scene {
   burst(kind, x, y, count) {
     const em = this.sparkEmitters[kind] || this.sparkEmitters.white;
     if (em) em.explode(count, x, y);
+    // Blade contact: a white-hot core, extra sparks and a shock ring at the
+    // exact point the steel meets, so clashes and parries read as impacts.
+    this.sparkEmitters.white.explode(Math.max(5, Math.round(count * 0.6)), x, y);
+    const ringColor =
+      kind === 'gold' ? 0xffd166 : kind === 'cyan' ? 0x7df6ff : kind === 'rose' ? 0xff6b8a : 0xfff4d6;
+    this.spawnRing(x, y, ringColor, 24, 130 + count * 5, 190);
+    this.spawnRing(x, y, 0xffffff, 12, 56, 110);
   }
 
   spawnRing(x, y, color, startSize, endSize, duration) {
