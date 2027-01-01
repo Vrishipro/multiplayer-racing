@@ -27,7 +27,7 @@ import {
   FURY_DAMAGE,
   PARRY_CD,
   mirrorQ
-} from '../duel.js?v=20271231a';
+} from '../duel.js?v=20271231t';
 import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=20271231a';
 import { recordResult, getCurrentProfile } from '../accounts.js?v=20271231a';
 import { unlockOmega, unlockBlitz } from '../omega.js?v=20271231a';

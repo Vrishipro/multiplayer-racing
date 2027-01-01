@@ -5,6 +5,9 @@
 import { ARENA_RADIUS, START_X, resolveObstacles, lineBlocked, obstacleAhead } from './arena.js?v=20271231a';
 
 export const MAX_HP = 100;
+// Armour plates soak part of every cut until they break; the exposed body
+// underneath then takes extra damage for the rest of the duel.
+const ARMOR_HP = 80;
 export const COUNTDOWN_MS = 2000;
 export const FIGHTER_MIN_DIST = 1.35;
 export const MOVE_SPEED = 3.8;
@@ -322,6 +325,21 @@ export class DuelSim {
   resetFighters() {
     const teams = this.fighters.map((f) => f.team);
     this.setTeams(teams.length >= 2 ? teams : [0, 1]);
+  }
+
+  /// Armour plates soak part of every blow until they break; once broken the
+  /// exposed spot underneath takes extra damage for the rest of the duel.
+  hitDamage(d, base) {
+    if (!d || this.endless) return base;
+    if (d.armor === undefined) d.armor = ARMOR_HP;
+    if (d.exposed) return Math.round(base * 1.5);
+    d.armor -= base;
+    if (d.armor <= 0) {
+      d.armor = 0;
+      d.exposed = true;
+      return Math.round(base * 1.2);
+    }
+    return Math.round(base * 0.55);
   }
 
   nearestEnemy(f) {
@@ -919,7 +937,7 @@ export class DuelSim {
   resolveCut(a, d, pt) {
     const riposte = a.riposte > 0;
     const fury = a.fury >= 100;
-    const dmg = (fury ? FURY_DAMAGE : DAMAGE) + (riposte ? RIPOSTE_BONUS : 0);
+    const dmg = this.hitDamage(d, (fury ? FURY_DAMAGE : DAMAGE) + (riposte ? RIPOSTE_BONUS : 0));
     if (riposte) a.riposte = 0;
     if (fury) a.fury = 0;
     a.cutCd = CUT_CD / (a.speedMul || 1);
@@ -1223,7 +1241,7 @@ export class DuelSim {
 
   gridResolveCut(a, d, sw, pt, fwA, fwB) {
     const riposte = !sw.fury && a.riposte > 0;
-    const dmg = (sw.fury ? FURY_DAMAGE : DAMAGE) + (riposte ? RIPOSTE_BONUS : 0);
+    const dmg = this.hitDamage(d, (sw.fury ? FURY_DAMAGE : DAMAGE) + (riposte ? RIPOSTE_BONUS : 0));
     if (sw.fury) a.fury = 0;
     if (riposte) a.riposte = 0;
     sw.landed = true;
@@ -1605,7 +1623,7 @@ export class DuelSim {
 
   resolveCut(a, d, sw, pt, fwA, fwB) {
     const riposte = !sw.fury && a.riposte > 0;
-    const dmg = (sw.fury ? FURY_DAMAGE : DAMAGE) + (riposte ? RIPOSTE_BONUS : 0);
+    const dmg = this.hitDamage(d, (sw.fury ? FURY_DAMAGE : DAMAGE) + (riposte ? RIPOSTE_BONUS : 0));
     if (sw.fury) a.fury = 0;
     if (riposte) a.riposte = 0;
     sw.landed = true;
@@ -1830,7 +1848,7 @@ export class DuelSim {
     const nz = dist > 0.0001 ? dz / dist : 0;
     // Answering a parried strike with a quick counter is a riposte: bonus damage.
     const riposte = !fury && a.riposte > 0;
-    const dmg = (fury ? FURY_DAMAGE : DAMAGE) + (riposte ? RIPOSTE_BONUS : 0);
+    const dmg = this.hitDamage(d, (fury ? FURY_DAMAGE : DAMAGE) + (riposte ? RIPOSTE_BONUS : 0));
     if (fury) a.fury = 0;
 
     // Blade clash: both fighters swing at the same quadrant and their blades
