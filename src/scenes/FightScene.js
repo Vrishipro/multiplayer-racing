@@ -32,7 +32,7 @@ import { ensureCoreTextures, normalizeLoadout, fighterGlow } from '../art.js?v=2
 import { recordResult, getCurrentProfile } from '../accounts.js?v=20271231a';
 import { unlockOmega, unlockBlitz } from '../omega.js?v=20271231a';
 import { iconDataURI } from '../icons.js?v=20271231a';
-import { getGpu3D } from '../gpu3d.js?v=20271231k';
+import { getGpu3D } from '../gpu3d.js?v=20271231n';
 import { chatLog, cleanChatText, pushChat } from '../chat.js?v=20271231a';
 import { TutorialCoach, SparringDummy } from '../tutorial.js?v=20271231a';
 import { START_X, lineBlocked } from '../arena.js?v=20271231a';
@@ -222,6 +222,8 @@ export class FightScene extends Phaser.Scene {
     // Camera and controls state.
     this.camMode = session.view === 'first' ? 'first' : 'third';
     this.effectiveMode = this.camMode;
+    // Third-person camera swing around the fighter (left / right arrow keys).
+    this.camOrbit = 0;
     // The sword follows this point on the screen, wherever the pointer goes.
     this.swordCursor = { x: this.scale.gameSize.width / 2, y: this.scale.gameSize.height * 0.45 };
     this.fpAimDir = null;
@@ -900,8 +902,8 @@ export class FightScene extends Phaser.Scene {
       ['keydown-SHIFT', () => this.onDodgePressed()],
       ['keydown-J', () => { if (this.gridMode) this.onGridAttack(); }],
       ['keydown-E', () => this.onDodgePressed()],
-      ['keydown-LEFT', () => { if (this.gridMode) this.onAimArrow(-1, 0); }],
-      ['keydown-RIGHT', () => { if (this.gridMode) this.onAimArrow(1, 0); }],
+      ['keydown-LEFT', () => { if (this.gridMode && this.camMode !== 'third') this.onAimArrow(-1, 0); }],
+      ['keydown-RIGHT', () => { if (this.gridMode && this.camMode !== 'third') this.onAimArrow(1, 0); }],
       ['keydown-UP', () => { if (this.gridMode) this.onAimArrow(0, -1); }],
       ['keydown-DOWN', () => { if (this.gridMode) this.onAimArrow(0, 1); }],
       ['keydown-V', () => this.toggleCameraMode()],
@@ -2670,18 +2672,27 @@ export class FightScene extends Phaser.Scene {
       focalFactor = clamp(0.82 + (dist - 2.6) * 0.04, 0.82, 1.08);
     } else {
       // Intimate over-the-shoulder duel camera: close enough to read every
-      // guard, windup and blade arc while keeping the rival in frame.
+      // guard, windup and blade arc while keeping the rival in frame. In
+      // third person the left and right arrow keys swing it around the
+      // fighter.
+      const orbit = this.camOrbit || 0;
+      const co = Math.cos(orbit);
+      const so = Math.sin(orbit);
+      const odx = dx * co - dz * so;
+      const odz = dx * so + dz * co;
+      const orx = -odz;
+      const orz = odx;
       const camDist = 3.3;
       const side = 1.05;
       pos = {
-        x: lv.baseX - dx * camDist + rx * (side + swayX),
+        x: lv.baseX - odx * camDist + orx * (side + swayX),
         y: Math.max(fy + 2.2, lv.baseY + 2.8 + swayY),
-        z: lv.baseZ - dz * camDist + rz * (side + swayX)
+        z: lv.baseZ - odz * camDist + orz * (side + swayX)
       };
       look = {
-        x: ov.baseX + rx * 0.28,
+        x: ov.baseX + orx * 0.28,
         y: ov.baseY + 1.26,
-        z: ov.baseZ + rz * 0.28
+        z: ov.baseZ + orz * 0.28
       };
       focalFactor = clamp(1.0 + (dist - 3.4) * 0.024, 1.0, 1.18);
     }
@@ -2769,7 +2780,8 @@ export class FightScene extends Phaser.Scene {
     if (this.gpu && !this.gpuFailed) {
       try {
         this.gpu.setLights(this.lights);
-        this.gpu.render(cam, this.fighters, time / 1000);
+        this.buildFp3D(cam, time);
+        this.gpu.render(cam, this.fighters, time / 1000, this.fp3DPolys);
         gpuDrawn = true;
       } catch (err) {
         // Fall back to the software renderer for the rest of this duel.
@@ -2852,6 +2864,8 @@ export class FightScene extends Phaser.Scene {
     if (!g) return;
     g.clear();
     if (this.effectiveMode !== 'first' || !this.cam) return;
+    // High and Ultra draw the sword as a 3D view model in the scene instead.
+    if (this.gpu && !this.gpuFailed && this.graphicsMode !== 'standard') return;
     const v = this.fighters[this.local];
     if (!v || v.fallen) return;
     const L = this.layoutInfo;
@@ -3013,6 +3027,226 @@ export class FightScene extends Phaser.Scene {
     g.lineBetween(f0.x, f0.y, f1.x, f1.y);
     g.lineStyle(bladeLen * 0.008, v.furyBlade ? 0xffd166 : P.glow.base, 0.95);
     g.lineBetween(f0.x, f0.y, f1.x, f1.y);
+  }
+
+  // --- first-person sword as a real 3D view model (High/Ultra) ---------------
+  /// The same screen-space layout as the drawn sword, as a list of flat shapes.
+  fpSwordShapes(v, time) {
+    const L = this.layoutInfo;
+    const cam = this.cam;
+    const cx = cam.cx;
+    const cy = cam.cy;
+    const W = this.W;
+    const P = v.palette;
+    const baseLen = Math.max(130, Math.min(W * 0.56, L.arenaH * 0.74));
+    const bob = Math.sin(time * 0.0021 + 0.6) * baseLen * 0.022;
+    const wind = clamp(v.fpWind || 0, 0, 1);
+    const swing = clamp(v.fpSwing || 0, 0, 1);
+    let hxp;
+    let hyp;
+    let fdx;
+    let fdy;
+    let bladeLen = baseLen;
+    if (this.gridMode) {
+      const aim = FP_AIM[this.aimQuad & 3] || FP_AIM[3];
+      hxp = cx + W * aim.hx;
+      hyp = cy + L.arenaH * aim.hy + bob;
+      fdx = aim.dx;
+      fdy = aim.dy;
+    } else {
+      hxp = cx;
+      hyp = cy + bob * 0.5;
+      const mx = this.swordCursor.x - hxp;
+      const my = this.swordCursor.y - hyp;
+      const reach = Math.hypot(mx, my);
+      if (reach < 18) {
+        fdx = this.fpAimDir ? this.fpAimDir.x : -0.16;
+        fdy = this.fpAimDir ? this.fpAimDir.y : -0.99;
+      } else {
+        fdx = mx / reach;
+        fdy = my / reach;
+      }
+      bladeLen = clamp(reach / 1.1, baseLen * 0.45, baseLen * 1.55);
+    }
+    const restH = { x: hxp, y: hyp };
+    const restD = { x: fdx, y: fdy };
+    const windH = { x: cx + W * 0.27, y: cy + L.arenaH * 0.04 + bob };
+    const windD = { x: 0.26, y: -0.97 };
+    const slashH0 = { x: cx + W * 0.27, y: cy + L.arenaH * 0.03 };
+    const slashD0 = { x: 0.3, y: -0.95 };
+    const slashH1 = { x: cx - W * 0.25, y: cy + L.arenaH * 0.22 };
+    const slashD1 = { x: -0.88, y: 0.47 };
+    let h;
+    let dx;
+    let dy;
+    if (swing > 0.001) {
+      const e = swing;
+      h = { x: slashH0.x + (slashH1.x - slashH0.x) * e, y: slashH0.y + (slashH1.y - slashH0.y) * e };
+      dx = slashD0.x + (slashD1.x - slashD0.x) * e;
+      dy = slashD0.y + (slashD1.y - slashD0.y) * e;
+    } else {
+      h = { x: restH.x + (windH.x - restH.x) * wind, y: restH.y + (windH.y - restH.y) * wind };
+      dx = restD.x + (windD.x - restD.x) * wind;
+      dy = restD.y + (windD.y - restD.y) * wind;
+    }
+    const dl = Math.hypot(dx, dy) || 1;
+    dx /= dl;
+    dy /= dl;
+    const px = -dy;
+    const py = dx;
+    const along = (base, dist, off = 0) => ({
+      x: base.x + dx * dist + px * off,
+      y: base.y + dy * dist + py * off
+    });
+    const shapes = [];
+    const circ = (x, y, r, color) => {
+      const pts = [];
+      for (let i = 0; i < 14; i++) {
+        const a = (i / 14) * Math.PI * 2;
+        pts.push({ x: x + Math.cos(a) * r, y: y + Math.sin(a) * r });
+      }
+      shapes.push({ pts, color });
+    };
+    const quad = (ax, ay, bx, by, w, color) => {
+      const nx = -(by - ay);
+      const ny = bx - ax;
+      const nl = Math.hypot(nx, ny) || 1;
+      const ox = (nx / nl) * w * 0.5;
+      const oy = (ny / nl) * w * 0.5;
+      shapes.push({
+        pts: [
+          { x: ax + ox, y: ay + oy },
+          { x: bx + ox, y: by + oy },
+          { x: bx - ox, y: by - oy },
+          { x: ax - ox, y: ay - oy }
+        ],
+        color
+      });
+    };
+    // Gauntlet.
+    circ(h.x, h.y, bladeLen * 0.095, 0x07050d);
+    circ(h.x, h.y, bladeLen * 0.076, P.trim.base);
+    circ(h.x - bladeLen * 0.02, h.y - bladeLen * 0.022, bladeLen * 0.034, P.trim.light);
+    // Grip and pommel.
+    const gripA = along(h, -bladeLen * 0.08);
+    const gripB = along(h, bladeLen * 0.16);
+    quad(gripA.x, gripA.y, gripB.x, gripB.y, bladeLen * 0.056, 0x07050d);
+    quad(gripA.x, gripA.y, gripB.x, gripB.y, bladeLen * 0.034, 0x2a1c2c);
+    const pommel = along(h, -bladeLen * 0.105);
+    circ(pommel.x, pommel.y, bladeLen * 0.034, P.trim.light);
+    // Crossguard.
+    const guard = along(h, bladeLen * 0.17);
+    const guardHalf = bladeLen * 0.12;
+    quad(guard.x + px * guardHalf, guard.y + py * guardHalf, guard.x - px * guardHalf, guard.y - py * guardHalf, bladeLen * 0.06, 0x07050d);
+    quad(guard.x + px * guardHalf, guard.y + py * guardHalf, guard.x - px * guardHalf, guard.y - py * guardHalf, bladeLen * 0.036, P.trim.base);
+    // Blade.
+    const baseStart = along(h, bladeLen * 0.19);
+    const baseEnd = along(h, bladeLen * 0.9);
+    const tipMid = along(h, bladeLen * 0.98);
+    const tip = along(h, bladeLen * 1.1);
+    const wBase = bladeLen * 0.058;
+    const wMid = bladeLen * 0.047;
+    const wTip = bladeLen * 0.022;
+    const pts = [
+      along(baseStart, 0, wBase),
+      along(baseEnd, 0, wMid),
+      along(tipMid, 0, wTip),
+      tip,
+      along(tipMid, 0, -wTip),
+      along(baseEnd, 0, -wMid),
+      along(baseStart, 0, -wBase)
+    ];
+    shapes.push({ pts, color: 0x07050d });
+    const inner = [
+      along(baseStart, bladeLen * 0.015, wBase * 0.8),
+      along(baseEnd, -bladeLen * 0.012, wMid * 0.8),
+      along(tipMid, -bladeLen * 0.012, wTip * 0.7),
+      along(tip, -bladeLen * 0.032, 0),
+      along(tipMid, -bladeLen * 0.012, -wTip * 0.7),
+      along(baseEnd, -bladeLen * 0.012, -wMid * 0.8),
+      along(baseStart, bladeLen * 0.015, -wBase * 0.8)
+    ];
+    shapes.push({ pts: inner, color: P.blade.base });
+    shapes.push({
+      pts: [
+        along(baseStart, bladeLen * 0.02, 0),
+        along(baseEnd, 0, 0),
+        along(tipMid, 0, 0),
+        along(tip, -bladeLen * 0.02, 0),
+        inner[4],
+        inner[5],
+        inner[6]
+      ],
+      color: P.blade.dark
+    });
+    // Bright edge and glowing fuller.
+    quad(inner[0].x, inner[0].y, inner[1].x, inner[1].y, bladeLen * 0.014, P.blade.light);
+    quad(inner[1].x, inner[1].y, inner[2].x, inner[2].y, bladeLen * 0.014, P.blade.light);
+    quad(inner[2].x, inner[2].y, inner[3].x, inner[3].y, bladeLen * 0.014, P.blade.light);
+    const f0 = along(h, bladeLen * 0.27);
+    const f1 = along(h, bladeLen * 0.94);
+    quad(f0.x, f0.y, f1.x, f1.y, bladeLen * 0.016, P.glow.light);
+    quad(f0.x, f0.y, f1.x, f1.y, bladeLen * 0.008, v.furyBlade ? 0xffd166 : P.glow.base);
+    shapes.hilt = h;
+    return shapes;
+  }
+
+  /// Turns the same sword shapes into a real 3D sword floating just in front
+  /// of the camera: front, back and rim faces, so it has thickness and depth.
+  buildFp3D(cam, time) {
+    this.fp3DPolys = null;
+    if (this.graphicsMode === 'standard') return;
+    if (this.effectiveMode !== 'first' || !cam) return;
+    const v = this.fighters[this.local];
+    if (!v || v.fallen) return;
+    const shapes = this.fpSwordShapes(v, time);
+    const out = [];
+    const D = 1.15;
+    const TH = 0.04;
+    const wpt = (p, depth) => {
+      const X = ((p.x - cam.cx) * depth) / cam.focal;
+      const Y = ((cam.cy - p.y) * depth) / cam.focal;
+      return {
+        x: cam.pos.x + cam.right.x * X + cam.up.x * Y + cam.fwd.x * depth,
+        y: cam.pos.y + cam.right.y * X + cam.up.y * Y + cam.fwd.y * depth,
+        z: cam.pos.z + cam.right.z * X + cam.up.z * Y + cam.fwd.z * depth
+      };
+    };
+    const toRgb = (c) => [(c >> 16) & 255, (c >> 8) & 255, c & 255];
+    const push = (verts, rgb) => {
+      const a = verts[0];
+      const b = verts[1];
+      const c2 = verts[2];
+      const ax = b.x - a.x;
+      const ay = b.y - a.y;
+      const az = b.z - a.z;
+      const bx = c2.x - a.x;
+      const by = c2.y - a.y;
+      const bz = c2.z - a.z;
+      let nx = ay * bz - az * by;
+      let ny = az * bx - ax * bz;
+      let nz = ax * by - ay * bx;
+      const nl = Math.hypot(nx, ny, nz) || 1;
+      out.push({ v: verts, nx: nx / nl, ny: ny / nl, nz: nz / nl, rgb, emissive: false, spec: 0.5, alpha: 1 });
+    };
+    const hilt = shapes.hilt || { x: cam.cx, y: cam.cy };
+    // The blade leans away from the camera as it rises from the hilt, so the
+    // sword sits in real perspective instead of flat against the screen.
+    const depthAt = (p) => D + (Math.hypot(p.x - hilt.x, p.y - hilt.y) / cam.focal) * 0.6;
+    for (const s of shapes) {
+      const pts = s.pts;
+      if (!pts || pts.length < 3) continue;
+      const rgb = toRgb(s.color);
+      const front = pts.map((p) => wpt(p, depthAt(p)));
+      const back = pts.map((p) => wpt(p, depthAt(p) + TH));
+      push(front, rgb);
+      push(back.slice().reverse(), [rgb[0] * 0.5, rgb[1] * 0.5, rgb[2] * 0.5]);
+      for (let i = 0; i < pts.length; i++) {
+        const j = (i + 1) % pts.length;
+        push([front[i], front[j], back[j], back[i]], [rgb[0] * 0.72, rgb[1] * 0.72, rgb[2] * 0.72]);
+      }
+    }
+    this.fp3DPolys = out;
   }
 
   drawGroundFx(time) {
@@ -3386,14 +3620,21 @@ export class FightScene extends Phaser.Scene {
     // Arrow keys steer the blade for keyboard players in the freehand duel;
     // in the grid duel they pick the lane.
     const ks = this.cursorKeys;
-    if (ks && !this.gridMode && this.canLocalAct() && !this.isTypingInChat()) {
+    if (ks && this.canLocalAct() && !this.isTypingInChat()) {
       const cs = 1000 * dt;
       let mx = 0;
       let my = 0;
-      if (ks.left && ks.left.isDown) mx -= 1;
-      if (ks.right && ks.right.isDown) mx += 1;
-      if (ks.up && ks.up.isDown) my -= 1;
-      if (ks.down && ks.down.isDown) my += 1;
+      const orbitCam = this.camMode === 'third';
+      if (ks.left && ks.left.isDown) {
+        if (orbitCam) this.camOrbit = clamp((this.camOrbit || 0) - dt * 1.9, -2.6, 2.6);
+        else mx -= 1;
+      }
+      if (ks.right && ks.right.isDown) {
+        if (orbitCam) this.camOrbit = clamp((this.camOrbit || 0) + dt * 1.9, -2.6, 2.6);
+        else mx += 1;
+      }
+      if (ks.up && ks.up.isDown && !this.gridMode) my -= 1;
+      if (ks.down && ks.down.isDown && !this.gridMode) my += 1;
       if (mx || my) {
         this.swordCursor.x = clamp(this.swordCursor.x + mx * cs, 0, this.W);
         this.swordCursor.y = clamp(this.swordCursor.y + my * cs, 0, this.H);

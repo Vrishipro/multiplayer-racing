@@ -271,14 +271,15 @@ function fpBlade(out, f, cam) {
   const u2 = at(0, -0.002, -t1, 0.9);
   const u3 = at(0, 0.002, t1, 0.9);
   const tipP = at(0, 0, 0, 0.995);
-  face(u0, s0, s3, u3, bright);
-  face(s0, u1, u2, s3, blade.base);
-  face(u1, s1, s2, u2, blade.base);
-  face(s1, u0, u3, s2, bright);
+  const darkC = blade.dark || blade.base;
+  face(u0, s0, s3, u3, blade.light);
+  face(s0, u1, u2, s3, darkC);
+  face(u1, s1, s2, u2, darkC);
+  face(s1, u0, u3, s2, blade.light);
   face(s3, u3, tipP, tipP, white);
-  face(u3, s2, tipP, tipP, blade.base);
-  face(s2, u2, tipP, tipP, blade.base);
-  face(u2, s3, tipP, tipP, blade.base);
+  face(u3, s2, tipP, tipP, darkC);
+  face(s2, u2, tipP, tipP, darkC);
+  face(u2, s3, tipP, tipP, darkC);
   // Glowing fuller and a hot cutting edge in the fighter's glow colour.
   face(at(0, 0.018, t0 + 0.003, 0.09), at(0, -0.018, t0 + 0.003, 0.09), at(0, -0.01, t1 + 0.003, 0.86), at(0, 0.01, t1 + 0.003, 0.86), gCol, true);
   face(at(0, 0.018, -t0 - 0.003, 0.09), at(0, -0.018, -t0 - 0.003, 0.09), at(0, -0.01, -t1 - 0.003, 0.86), at(0, 0.01, -t1 - 0.003, 0.86), gCol, true);
@@ -555,14 +556,16 @@ export function createGpu3D(parent) {
 
   // First-person sword bucket: drawn on top of the whole scene, like a weapon
   // view model in a shooter, so the player's own blade is always visible.
-  const fpMat = new THREE.MeshBasicMaterial({
+  const fpMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
+    roughness: 0.35,
+    metalness: 0.4,
     side: THREE.DoubleSide,
     depthTest: false,
     depthWrite: false,
-    transparent: true
+    transparent: true,
+    envMapIntensity: 1.1
   });
-  fpMat.color.setScalar(1.3);
   const fpBucket = new PolyBucket(fpMat, 600);
   fpBucket.mesh.renderOrder = 30;
   scene.add(fpBucket.mesh);
@@ -906,7 +909,7 @@ export function createGpu3D(parent) {
     for (let i = n; i < pool.length; i++) pool[i].intensity = 0;
   }
 
-  function render(cam, fighters, time) {
+  function render(cam, fighters, time, fpExtra) {
     if (!visible || !rtScene) return;
     // Fighters: world-space polygons straight from the shared knight builder.
     const polys = [];
@@ -916,6 +919,9 @@ export function createGpu3D(parent) {
       if (!f) continue;
       if (f.fpMode) continue;
       buildKnightPolygons(polys, f, time);
+    }
+    if (fpExtra && fpExtra.length) {
+      for (let i = 0; i < fpExtra.length; i++) fpPolys.push(fpExtra[i]);
     }
     fpBucket.reset();
     emitPolys(fpPolys, fpB);
