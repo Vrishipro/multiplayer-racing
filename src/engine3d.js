@@ -1355,6 +1355,15 @@ export function buildKnightLocal(f, time) {
     // Knee guard light.
     lb(out, 0.27, 0.55, s * 0.19, 0.31, 0.44, s * 0.195, 0.034, 0.04, glow.base, { emissive: true, alpha: 0.8, bias: -0.04 });
   }
+  // Shoulder caps, a back power pack with vents and glowing boot strips.
+  for (const s of [-1, 1]) {
+    lb(out, 0.03, 1.74, s * 0.3, 0.03, 1.72, s * 0.58, 0.12, 0.05, armor.light);
+    lb(out, 0.03, 1.79, s * 0.36, 0.03, 1.79, s * 0.5, 0.05, 0.02, glow.light, { emissive: true, alpha: 0.9, bias: -0.03 });
+    lb(out, 0.38, 0.2, s * 0.2, 0.5, 0.2, s * 0.2, 0.022, 0.05, glow.base, { emissive: true, alpha: 0.7, bias: -0.03 });
+  }
+  lb(out, -0.24, 1.5, 0, -0.34, 1.42, 0, 0.14, 0.17, armor.dark);
+  lb(out, -0.35, 1.44, -0.07, -0.355, 1.5, -0.03, 0.022, 0.03, glow.base, { emissive: true, alpha: 0.85, bias: -0.04 });
+  lb(out, -0.35, 1.44, 0.07, -0.355, 1.5, 0.03, 0.022, 0.03, glow.light, { emissive: true, alpha: 0.85, bias: -0.04 });
 
   if (f.fallen) {
     // Dropped blade lying beside the fallen knight.

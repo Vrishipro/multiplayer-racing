@@ -11,7 +11,7 @@
 // Zero build: Three.js is vendored beside Phaser and imported as a module.
 
 import * as THREE from '../vendor/three.module.min.js';
-import { buildKnightPolygons, localToWorld } from './engine3d.js?v=20271231s';
+import { buildKnightPolygons, localToWorld } from './engine3d.js?v=20271231u';
 import { ARENA_RADIUS } from './arena.js?v=20271231a';
 
 const FLOOR_Y = 0.34;
